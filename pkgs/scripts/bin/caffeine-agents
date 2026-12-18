@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Holds off sleep while anything in a terminal is working, alongside
+# caffeine-menu's timer: the same kind of logind sleep inhibitor, so the screen
+# still locks and the lid, power-menu and UPower's low-battery hibernate still
+# suspend. A systemd user service (home/desktop.nix); caffeine-status shows it.
+#
+# Checks every terminal once a minute (the bar's rule), foot windows and tmux
+# panes alike: each is a pseudo-terminal with a program in front (its
+# foreground process group). A terminal is working when what's in front is
+# - an agent its hooks recorded as working (tt state: a file per agent pid)
+# - an agent past its turn (done, or blocked on a question) with work still
+#   going: a Bash tool command running (a background task), or a subagent whose
+#   transcript changed in the last two minutes
+# - any other program that used 5% of a CPU since the last check: a build or a
+#   test run, not an idle editor or dev server
+# A shell at its prompt is idle. An agent that was killed is no longer in
+# front, so whatever its file says stops counting.
+#
+# The inhibitor waits on this script's pid, so it can't outlive it. What counts
+# as working is in ../lib/caffeine/agents.sh.
+
+src=$(realpath "${BASH_SOURCE[0]}")
+lib=${src%/*}/../lib/caffeine
+# shellcheck source=../lib/caffeine/common.sh
+source "$lib/common.sh"
+# shellcheck source=../lib/caffeine/agents.sh
+source "$lib/agents.sh"
+
+# hold: takes the inhibitor, in pid.
+hold() {
+    systemd-inhibit --what=sleep --who=agents --why='work in progress in a terminal' \
+        tail --pid=$$ -f /dev/null &
+    pid=$!
+    refresh_bar
+}
+
+# release: lets the inhibitor go.
+release() {
+    pkill -P "$pid" tail
+    wait "$pid"
+    pid=
+    refresh_bar
+}
+
+pid=
+while :; do
+    if working; then
+        [ -n "$pid" ] || hold
+    elif [ -n "$pid" ]; then
+        release
+    fi
+    sleep "$interval"
+done

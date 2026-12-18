@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# tt: tmux tasks. A tmux session per repo, a window per task, each task in its
+# own git worktree with an agent running in it: Claude Code, or Codex.
+#
+#   tt up                              reopens what was open (after a reboot or a killed server): every session's
+#                                      agent windows, each resuming its own conversation, and starts tt ui; tmux
+#                                      runs it on start
+#   tt ui [tab] [client] [pane]        tt's pickers as tabs of one fzf: find, agents, archive, restore, order
+#                                      (alt-1..5, ctrl-h/ctrl-l). It keeps running in the session tt-ui, which
+#                                      the client switches to, so it opens at once; esc switches back. find:
+#                                      every row has a code (0-9, a-z) that goes there; / searches, enter goes
+#                                      to the row, ctrl-o opens the pull request of the row's branch, ctrl-x
+#                                      kills that row, ctrl-s the row's whole session. order: l grabs a
+#                                      session, j/k move it, l or esc drop it
+#   tt proj [dir]                      the repo's session: the agent in window "orch" (the main checkout) and in
+#                                      a window per worktree; creates what's missing, then switches to it
+#   tt new [-p prompt] [branch] [base] worktree + window for the repo in $PWD, starts the agent on prompt
+#   tt archive <window...>             removes the tasks' worktrees (branches stay), logs them for restore
+#   tt restore [-p prompt] <key>       the newest archived task whose branch has key: same path, same branch,
+#                                      the agent resuming on prompt
+#   tt places <ticket|path|repo>       where a request belongs, most specific first: this, task, archived,
+#                                      closed (worktree with no window), session, shell. Exits 1 with
+#                                      "no place" when nothing matches, 3 with tmux's error when tmux can't be
+#                                      reached (Claude Code's sandbox denies its socket)
+#   tt send <pane> <hand-off>          prompts the pane's agent, or starts one there; refuses a blocked pane
+#   tt read <pane> [lines]             what the pane shows, plus its scrollback
+#   tt order [<session> <up|down>]     the order tt ui's find lists sessions in (saved by name, the rest after in
+#                                      tmux's order), or moves a session in it
+#   tt count                           blocked agents, and asking and finished ones not looked at yet, as a
+#                                      status-line counter; refreshes the pull requests when over a minute old
+#   tt orch [session [window]]         goes to the session's next orchestrator window after window
+#   tt orch new [dir [client]]         another orchestrator window in the repo's main checkout, the agent in it
+#   tt switch [--force] [--model <model>] [claude|codex] [pane...]
+#                                      moves the panes, or all agent panes (then new ones start it too), to that
+#                                      agent: it resumes its own conversation there and reads the other's; a working
+#                                      one stays without --force. --model: what tt starts that agent on from now on
+#                                      (codex: gpt-6.2-sol unless set; default resets). With no agent: the one new
+#                                      panes start, and its model
+#   tt state <start|working|done|asking|blocked|clear> [claude|codex]
+#                                      agent hook: tags $TMUX_PANE with the agent's state (hook JSON on stdin),
+#                                      and records it in $XDG_RUNTIME_DIR/agents/<pid>, in tmux or not; an
+#                                      agent out of sight that turns blocked, asking or done sends a desktop
+#                                      notification (notify-send), which goes to its pane when clicked
+#
+# Claude Code's hooks for state (in ~/.claude/settings.json, see the README):
+#   start    SessionStart
+#   working  UserPromptSubmit, PostToolUse (back from blocked once a prompt is answered)
+#   blocked  PermissionRequest (Notification's permission_prompt comes ~6s late),
+#            PreToolUse on AskUserQuestion, Notification's elicitation_dialog
+#   done     Stop. Not SubagentStop: subagents run inside the session's turn. asking instead when what the agent
+#            said last ends in a question: tt state done tells them apart.
+#   clear    SessionEnd
+# Codex's, in ~/.codex/hooks.json, are the same events, all but the blocked ones: PermissionRequest only.
+#
+# Tags, never window names or indexes, say what is what:
+#   session  @kind agent, @repo <main checkout>   the rest of tmux stays plain tmux
+#   window   @role orchestrator                   "orch", in the main checkout; any number of them
+#   window   @task <branch>, @task_path <path>    a task
+#   window   @tt_pr, @tt_pr_tab                   the task's pull request, set by the refresh (pr.sh)
+#   pane     @agent, @agent_state, @agent_seen, @agent_session, @agent_since   set by the agent's hooks
+#            @agent_session_<agent>, @agent_transcript_<agent>   each agent's own, for tt switch to come back to
+#            @agent_switched                                     when tt switch last moved it
+#
+# The worktree comes back at the same path, so `claude --resume` finds the
+# conversation: Claude Code keys transcripts by directory.
+
+# env bash: macOS's /bin/bash 3.2 has no mapfile or ${var,,}. Linux and BSD
+# tools alike: no sed -i, no stat, no GNU-only flags.
+set -euo pipefail
+
+# The parts live in ../lib/tt, next to this file (pkgs/tt). Each sources the parts it needs, and
+# returns at once if it's been sourced already: without that, they'd be read some 150 times on every start.
+src=$(realpath "${BASH_SOURCE[0]}")
+lib=${src%/*}/../lib/tt
+# shellcheck source=../lib/tt/up.sh
+source "$lib/up.sh"
+# shellcheck source=../lib/tt/project.sh
+source "$lib/project.sh"
+# shellcheck source=../lib/tt/archive.sh
+source "$lib/archive.sh"
+# shellcheck source=../lib/tt/places.sh
+source "$lib/places.sh"
+# shellcheck source=../lib/tt/send.sh
+source "$lib/send.sh"
+# shellcheck source=../lib/tt/pick.sh
+source "$lib/pick.sh"
+# shellcheck source=../lib/tt/orch.sh
+source "$lib/orch.sh"
+# shellcheck source=../lib/tt/state.sh
+source "$lib/state.sh"
+# shellcheck source=../lib/tt/switch.sh
+source "$lib/switch.sh"
+# shellcheck source=../lib/tt/ui.sh
+source "$lib/ui.sh"
+# shellcheck source=../lib/tt/alert.sh
+source "$lib/alert.sh"
+# shellcheck source=../lib/tt/pr.sh
+source "$lib/pr.sh"
+
+# Every fzf list here reads top-down from the prompt, like the tree; options
+# already in FZF_DEFAULT_OPTS come later and win.
+export FZF_DEFAULT_OPTS="--layout=reverse ${FZF_DEFAULT_OPTS:-}"
+
+case "${1:-}" in
+up) up ;;
+proj) proj "${2:-$PWD}" ;;
+new) new "${@:2}" ;;
+archive) archive_cmd "${@:2}" ;;
+restore) restore "${@:2}" ;;
+places) places_cmd "${2:-}" ;;
+send) send "${2:-}" "${3:-}" ;;
+_handoff) mux_deliver_handoff "$2" "$3" "$4" ;;
+read) read_pane "${2:-}" "${3:-}" ;;
+_preview) preview "$2" ;;
+_kill) kill_target "$2" "$3" ;;
+_pr) open_pr "$2" ;;
+_notify) notify ;;
+_goto) goto "$2" ;;
+_unalert) unalert "$2" ;;
+_prs) prs_refresh ;;
+order) order_cmd "${@:2}" ;;
+orch)
+    case ${2:-} in
+    new) new_orch "${3:-}" "${4:-}" ;;
+    *) next_orch "${2:-}" "${3:-}" ;;
+    esac
+    ;;
+count) count ;;
+switch)
+    case ${2:-} in
+    --set-model) pick_model "${3:-}" "${4:-}" ;;
+    *) switch_cmd "${@:2}" ;;
+    esac
+    ;;
+state) state "${2:-}" "${3:-}" ;;
+ui) ui_open "${@:2}" ;;
+_ui-serve) ui_serve ;;
+_ui-rows) ui_rows "${@:2}" ;;
+_ui-tab) ui_tab "${@:2}" ;;
+_ui-loaded) ui_loaded ;;
+_ui-enter) ui_enter "${@:2}" ;;
+_ui-archive) ui_archive "${@:2}" ;;
+_ui-restore) ui_restore "$2" ;;
+_ui-key) ui_key "${@:2}" ;;
+*)
+    sed -n '5,43s/^# \{0,1\}//p' "$0" >&2
+    exit 2
+    ;;
+esac

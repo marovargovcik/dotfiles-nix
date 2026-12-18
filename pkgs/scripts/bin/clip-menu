@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# $mod+c (in a floating foot): the clipboard history in fzf, newest first, with
+# the entry under the cursor previewed on the right, an image as a picture.
+# Enter copies the entry back; shift+delete removes it; ctrl+shift+delete
+# clears the whole history.
+#
+#   clip-menu                  the menu
+#   clip-menu _preview <id>    the preview pane: an image drawn as sixels, text as it is
+
+set -o pipefail
+
+if [ "${1:-}" = _preview ]; then
+    entry=$(printf '%s\t\n' "$2")
+    case $(cliphist list | grep -m1 "^$2	") in
+    *'	[[ binary data '*)
+        printf '%s\n' "$entry" | cliphist decode |
+            chafa -f sixel --scale max -s "${FZF_PREVIEW_COLUMNS}x${FZF_PREVIEW_LINES}" -
+        ;;
+    *) printf '%s\n' "$entry" | cliphist decode | head -200 ;;
+    esac
+    exit
+fi
+
+# resize: the preview is drawn for the pane's size, so it's redrawn when the
+# window changes size.
+entry=$(cliphist list | fzf --delimiter='\t' --with-nth=2 --tiebreak=index --layout=reverse \
+    --preview "$0 _preview {1}" --preview-window=right,70%,border-left \
+    --header $'enter copy · shift+del remove\nctrl+shift+del clear all' \
+    --bind 'shift-delete:execute-silent(printf "%s\n" {} | cliphist delete)+reload(cliphist list)' \
+    --bind 'ctrl-shift-delete:execute-silent(cliphist wipe)+abort' \
+    --bind 'resize:refresh-preview') || exit 0
+
+# setsid: wl-copy stays behind to serve the clipboard, and foot closing would
+# take it along.
+printf '%s\n' "$entry" | cliphist decode | setsid -f wl-copy

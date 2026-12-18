@@ -1,0 +1,8 @@
+#!/bin/sh
+choice=$(printf 'lock\nsleep\nrestart\npower-off' | fuzzel -d --no-exit-on-keyboard-focus-loss)
+case "$choice" in
+lock) swaylock ;;
+sleep) loginctl suspend-then-hibernate ;;
+restart) loginctl reboot ;;
+power-off) loginctl poweroff ;;
+esac
