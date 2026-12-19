@@ -34,6 +34,13 @@ lsblk -o NAME,SIZE,FSTYPE,LABEL,MOUNTPOINTS "$disk"
 read -rp "Type 'wipe' to go on: " answer
 [ "$answer" = wipe ] || exit 1
 
+# Whatever is still mounted from the disk (the old system, read for its Wi-Fi)
+# would stop disko.
+for part in "$disk"p*; do
+    umount --all-targets --recursive "$part" 2>/dev/null || true
+    swapoff "$part" 2>/dev/null || true
+done
+
 rm -rf "$repo"
 git clone -q -b "$branch" "$repo_url" "$repo"
 
@@ -57,5 +64,12 @@ cp -r "$repo" /mnt/home/maro/dotfiles-nix
 [ "$repo_url" = https://github.com/marovargovcik/dotfiles-nix ] &&
     git -C /mnt/home/maro/dotfiles-nix remote set-url origin git@github.com:marovargovcik/dotfiles-nix.git
 nixos-enter --root /mnt -c 'chown -R maro:users /home/maro/dotfiles-nix'
+
+# Wi-Fi profiles left in /run/wifi by whatever got the installer online: the
+# new system joins the same network at first boot.
+if compgen -G '/run/wifi/*.nmconnection' >/dev/null; then
+    install -d -m 700 /mnt/etc/NetworkManager/system-connections
+    install -m 600 /run/wifi/*.nmconnection /mnt/etc/NetworkManager/system-connections/
+fi
 
 echo "Installed. Remove the stick and reboot; then README §2."
