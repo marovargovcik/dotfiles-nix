@@ -10,7 +10,7 @@ only what Nix can't carry: firmware, the install, and the manual steps after it.
 | Path | Holds |
 |---|---|
 | `flake.nix` | inputs, the `t14` system, the scripts as packages, the repo's devShell |
-| `hosts/t14/` | system: disk layout (disko), boot, services, PAM, network, power, OOM; the speaker tuning |
+| `hosts/t14/` | system: disk layout (disko), boot, sleep and hibernate, services, PAM, network, OOM |
 | `home/` | user: sway and its services, shell, git, tmux, Neovim, agents; the files those modules read |
 | `pkgs/tt/` | tt, agent sessions in tmux, with its tests |
 | `pkgs/scripts/` | the bar's blocks and menus, caffeine, the clipboard menu, with their tests |
@@ -21,12 +21,23 @@ only what Nix can't carry: firmware, the install, and the manual steps after it.
 
 - **Security → Secure Boot → Disabled.**
 - **Config → Power → Sleep State → Linux** — exposes S3 (`deep`).
-- Boot the NixOS minimal ISO: F12 → USB.
 
 ## 1. Install — DESTRUCTIVE
 
-Write the ISO to a USB stick (`dd if=<iso> of=/dev/<stick> bs=4M oflag=sync`)
-and boot it with F12. Get online (a cable, or Wi-Fi with `wpa_cli`), then
+Write the [NixOS minimal ISO](https://channels.nixos.org/nixos-26.11/latest-nixos-minimal-x86_64-linux.iso)
+to a USB stick and boot it with F12:
+
+```sh
+sudo dd if=latest-nixos-minimal-x86_64-linux.iso of=/dev/<stick> bs=4M status=progress oflag=sync
+```
+
+Get online: a cable or phone tethering just works; for Wi-Fi:
+
+```sh
+sudo systemctl start wpa_supplicant
+wpa_cli                       # add_network, set_network 0 ssid "<name>", set_network 0 psk "<key>", enable_network 0
+```
+
 `install.sh` wipes the NVMe, lays it out as `hosts/t14/disko.nix` describes,
 installs the system and asks for root's and maro's passwords:
 
@@ -38,12 +49,14 @@ reboot
 
 ## 2. First boot
 
-Log in as `maro` at tuigreet; sway starts. Connect Wi-Fi with `nmtui` (bar
-click), then commit the hardware configuration the install generated:
+Log in as `maro` at tuigreet; sway starts. Wi-Fi, if not joined already: `nmtui`
+(bar click). Commit the hardware configuration the install generated, and push
+once the SSH key is in place (§3):
 
 ```sh
 cd ~/dotfiles-nix
 git commit -m "t14: hardware configuration" hosts/t14/hardware-configuration.nix
+git push
 ```
 
 Every change after that, system or user:
@@ -102,53 +115,18 @@ This repo works the same way: its lint and test tools are in `flake.nix`'s
 devShell. Once: `lefthook install`. Then `bats pkgs/*/test home/lf/test` and
 `nix fmt`.
 
-## 5. Sleep and hibernate
-
-logind decides when (lid, idle); swayidle locks and reports idle; the power
-menu runs `loginctl suspend-then-hibernate`. Verify in this order:
-
-```sh
-cat /sys/power/mem_sleep                    # s2idle [deep]
-grep -o 'resume=[^ ]*' /proc/cmdline
-sudo sh -c 'echo disk > /sys/power/state'   # raw hibernate → power on → session back?
-loginctl suspend-then-hibernate             # the real thing
-cat /sys/bus/usb/devices/3-10/power/wakeup  # enabled: Bluetooth keyboard and mouse wake it
-```
-
-## 6. Speakers: Dolby tuning
-
-`hosts/t14/pipewire/30-speaker-dolby.{conf,irs}` restore Lenovo's Windows speaker tuning
-as a filter chain on the Speaker sink. Keep **Speaker** as the output, not
-"Dolby-Balanced (speaker filter)".
-
-To regenerate (new machine type or driver update), with
-[speaker-tuning-to-easyeffects](https://github.com/antoinecellerier/speaker-tuning-to-easyeffects):
-
-```sh
-nix shell nixpkgs#innoextract nixpkgs#lilv nixpkgs#uv nixpkgs#python3   # exit at the end
-git clone --depth 1 https://github.com/antoinecellerier/speaker-tuning-to-easyeffects /tmp/st
-cd /tmp/st && uv venv && uv pip install numpy scipy
-.venv/bin/python tools/fetch_driver/get_lenovo_dax_xml.py        # 20W1 → n35a612w.exe
-.venv/bin/python dolby_to_pipewire.py --no-activate --output-dir out
-cp out/Dolby_Balanced.irs ~/dotfiles-nix/hosts/t14/pipewire/30-speaker-dolby.irs
-# hosts/t14 swaps this placeholder path for the .irs in the store.
-sed "s#/tmp/st/out/Dolby_Balanced.irs#/home/maro/.config/pipewire/pipewire.conf.d/30-speaker-dolby.irs#" \
-  out/Dolby_Balanced.conf > ~/dotfiles-nix/hosts/t14/pipewire/30-speaker-dolby.conf
-sudo nixos-rebuild switch --flake ~/dotfiles-nix#t14
-systemctl --user restart pipewire wireplumber
-.venv/bin/python dolby_to_pipewire.py --doctor                   # 0 FAIL
-cd && rm -rf /tmp/st && exit
-```
-
-## 7. Rollback
+## 5. Rollback
 
 Every rebuild is a generation, system and Home Manager together; the boot menu
 lists the last 10. Boot an older one, or `sudo nixos-rebuild switch --rollback`.
 
-## 8. Audit on a rebuilt machine
+## 6. Audit on a rebuilt machine
 
 ```sh
-cat /sys/power/mem_sleep                          # s2idle [deep]
+cat /sys/power/mem_sleep                          # s2idle [deep]; else BIOS §0
+grep -o 'resume=[^ ]*' /proc/cmdline              # the swap partition, for hibernate
+loginctl suspend-then-hibernate                   # sleeps; after 8h hibernates; session back on wake
+cat /sys/bus/usb/devices/3-10/power/wakeup        # enabled: Bluetooth keyboard and mouse wake it
 systemctl --failed; systemctl --user --failed     # 0 loaded units listed
 systemctl --user status sway-session.target swayidle mako cliphist polkit-gnome caffeine-agents --no-pager | grep -c 'active (running)'
 pgrep -a swayidle                                 # must contain 'idlehint'
@@ -158,7 +136,6 @@ upower -d | grep -E 'percentage|critical-action'  # … Hibernate
 lpstat -p; lpoptions -p Brother_DCP-1610W_series | grep -o 'brlaser[^ ]*'
 nmcli -f NAME,TYPE connection | grep wireguard
 systemctl is-active firewall
-wpctl status | grep -A3 Filters                  # Dolby_Balanced_smart_filter
 fc-match -v sans | grep -E 'hintstyle|rgba'       # hintstyle: 3, rgba: 1
 # OOM: each window an app-*.scope, each tmux pane a run-*.scope under tt.slice;
 # oomctl lists user-1000.slice (60%, 20s) and -.slice as monitored.
@@ -171,7 +148,7 @@ podman info --format '{{.Host.Security.Rootless}}'   # true
 ls $XDG_RUNTIME_DIR/podman/podman.sock
 ```
 
-## 9. Maintenance
+## 7. Maintenance
 
 ```sh
 cd ~/dotfiles-nix && nix flake update                 # newer nixpkgs, Home Manager, disko, nixos-hardware

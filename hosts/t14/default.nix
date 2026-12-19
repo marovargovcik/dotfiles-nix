@@ -198,17 +198,6 @@
       "default.clock.quantum" = 2048;
       "default.clock.min-quantum" = 1024;
     };
-    # Lenovo's Windows speaker tuning as a filter chain on the Speaker sink
-    # (README §6).
-    configPackages = [
-      (pkgs.writeTextDir "share/pipewire/pipewire.conf.d/30-speaker-dolby.conf" (
-        builtins.replaceStrings
-          [ "/home/maro/.config/pipewire/pipewire.conf.d/30-speaker-dolby.irs" ]
-          [ "${./pipewire/30-speaker-dolby.irs}" ]
-          (builtins.readFile ./pipewire/30-speaker-dolby.conf)
-      ))
-    ];
-    extraLv2Packages = [ pkgs.lsp-plugins ];
   };
 
   # ---- Network: NetworkManager (nmtui), resolved ----
@@ -269,7 +258,7 @@
     enableRootSlice = true;
     enableUserSlices = true;
     # Tighter than NixOS's 30s, so it acts before swap thrashing sets in.
-    # Starting points: tune on real sbt and Metals workloads (README §8).
+    # Starting points: tune on real sbt and Metals workloads (README §6).
     settings.OOM.DefaultMemoryPressureDurationSec = "20s";
   };
   # Tighter than NixOS's 80%, as above.
