@@ -44,10 +44,12 @@
   programs.ssh = {
     enable = true;
     enableDefaultConfig = false;
+    # A key per destination, each named in its own Host block; IdentitiesOnly
+    # keeps ssh from offering every key in the agent to every server.
     settings = {
       "*" = {
         AddKeysToAgent = "yes";
-        IdentityFile = "~/.ssh/id_rsa";
+        IdentitiesOnly = "yes";
       };
       "github.com" = {
         HostName = "github.com";

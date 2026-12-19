@@ -58,7 +58,8 @@ Flakes see tracked files only: `git add` a new file before rebuilding.
 
 Secrets and logins, which stay out of the Nix store:
 
-- 1Password: sign in. SSH keys → `~/.ssh/github`, `~/.ssh/id_rsa` (0600).
+- 1Password: sign in. SSH key → `~/.ssh/github` (0600). A new destination gets
+  its own key and a Host block in `home/git.nix`.
 - WireGuard: import each tunnel from 1Password into NetworkManager, then
   delete the file; nmtui's *Activate a connection* turns it on and off.
 
