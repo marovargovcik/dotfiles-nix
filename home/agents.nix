@@ -1,6 +1,6 @@
 # Claude Code and Codex. Both may write to their own settings (trust prompts,
 # plugin state), so declared settings are merged into writable files.
-{
+_:
 let
   # tt's agent state (what tt send, tt ui, the status line, its notifications
   # and caffeine-agents read): each hook tags the tmux pane it runs in.
