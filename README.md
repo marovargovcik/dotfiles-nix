@@ -68,7 +68,8 @@ Secrets and logins, which stay out of the Nix store:
   rm <name>.conf
   ```
 
-- `gh auth login` — git takes its GitHub token from gh.
+- `gh auth login` (SSH, the existing `~/.ssh/github` key) — for gh; git uses the
+  key.
 - `claude` and `codex login`. Codex asks to trust tt's hooks, and each repo;
   trust both.
 - `fprintd-enroll` — fingerprint at the lock screen: Enter on an empty prompt,

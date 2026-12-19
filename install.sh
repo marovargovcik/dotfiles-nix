@@ -52,6 +52,10 @@ for user in root maro; do
 done
 
 cp -r "$repo" /mnt/home/maro/dotfiles-nix
+# Pushed over SSH once the key is in place (README §3); cloned over HTTPS, as
+# the installer has no key.
+[ "$repo_url" = https://github.com/marovargovcik/dotfiles-nix ] &&
+    git -C /mnt/home/maro/dotfiles-nix remote set-url origin git@github.com:marovargovcik/dotfiles-nix.git
 nixos-enter --root /mnt -c 'chown -R maro:users /home/maro/dotfiles-nix'
 
 echo "Installed. Remove the stick and reboot; then README §2."

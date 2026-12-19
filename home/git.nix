@@ -24,12 +24,13 @@
     };
   };
 
-  # git takes its GitHub token from gh (gh auth login).
+  # git reaches GitHub over SSH with ~/.ssh/github (programs.ssh below); gh
+  # clones and checks out the same way. gh itself needs `gh auth login`.
   programs.gh = {
     enable = true;
-    gitCredentialHelper.enable = true;
+    gitCredentialHelper.enable = false;
     settings = {
-      git_protocol = "https";
+      git_protocol = "ssh";
       prompt = "enabled";
       aliases.co = "pr checkout";
     };
