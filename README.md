@@ -25,26 +25,14 @@ only what Nix can't carry: firmware, the install, and the manual steps after it.
 
 ## 1. Install — DESTRUCTIVE
 
-disko partitions, formats and mounts the NVMe as `hosts/t14/disko.nix`
-describes (ESP, 20G swap for hibernation, btrfs with `@`, `@home`, `@nix`,
-`@var_log`).
+Write the ISO to a USB stick (`dd if=<iso> of=/dev/<stick> bs=4M oflag=sync`)
+and boot it with F12. Get online (a cable, or Wi-Fi with `wpa_cli`), then
+`install.sh` wipes the NVMe, lays it out as `hosts/t14/disko.nix` describes,
+installs the system and asks for root's and maro's passwords:
 
 ```sh
-sudo -i
-nix-shell -p git
-git clone https://github.com/marovargovcik/dotfiles-nix /tmp/dotfiles-nix
-
-nix --experimental-features "nix-command flakes" run github:nix-community/disko/latest -- \
-  --mode destroy,format,mount /tmp/dotfiles-nix/hosts/t14/disko.nix
-
-nixos-generate-config --root /mnt --no-filesystems
-cp /mnt/etc/nixos/hardware-configuration.nix /tmp/dotfiles-nix/hosts/t14/
-git -C /tmp/dotfiles-nix add hosts/t14/hardware-configuration.nix
-
-nixos-install --flake /tmp/dotfiles-nix#t14          # asks for root's password at the end
-nixos-enter --root /mnt -c 'passwd maro'
-cp -r /tmp/dotfiles-nix /mnt/home/maro/dotfiles-nix
-nixos-enter --root /mnt -c 'chown -R maro:users /home/maro/dotfiles-nix'
+curl -LO https://raw.githubusercontent.com/marovargovcik/dotfiles-nix/main/install.sh
+sudo bash install.sh
 reboot
 ```
 
