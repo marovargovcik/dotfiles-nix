@@ -13,5 +13,8 @@
   (packages, services, config values); point at the module and put the "why"
   as a comment there.
 - Configuration lives in NixOS modules (`hosts/`) and Home Manager modules
-  (`home/`); the files they read sit next to them (Lua, tmux config, the speaker
-  tuning, agent instructions). `pkgs/` holds the scripts, each with its tests.
+  (`home/`); the files they read sit next to them (Lua, tmux config, agent
+  instructions). `pkgs/` holds the scripts, each with its tests.
+- What every machine gets goes in `hosts/common/` and `home/`; what depends on
+  one machine's hardware or desk (disk, sleep, screens, battery, touchpad) goes
+  in `hosts/<name>/`, its session part in `hosts/<name>/home.nix`.

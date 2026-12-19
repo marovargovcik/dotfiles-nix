@@ -10,8 +10,9 @@ only what Nix can't carry: firmware, the install, and the manual steps after it.
 | Path | Holds |
 |---|---|
 | `flake.nix` | inputs, the `t14` system, the scripts as packages, the repo's devShell |
-| `hosts/t14/` | system: disk layout (disko), boot, sleep and hibernate, services, PAM, network, OOM |
-| `home/` | user: sway and its services, shell, git, tmux, Neovim, agents; the files those modules read |
+| `hosts/common/` | system on every machine: session, services, network, audio, OOM, nix-ld |
+| `hosts/t14/` | this laptop: disk layout (disko), boot, sleep and hibernate, fingerprint; its screens, lid, touchpad and battery in the session (`home.nix`) |
+| `home/` | user on every machine: sway and its services, shell, git, tmux, Neovim, agents; the files those modules read |
 | `pkgs/tt/` | tt, agent sessions in tmux, with its tests |
 | `pkgs/scripts/` | the bar's blocks and menus, caffeine, the clipboard menu, with their tests |
 

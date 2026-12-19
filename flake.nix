@@ -15,36 +15,19 @@
   };
 
   outputs =
-    {
-      nixpkgs,
-      home-manager,
-      disko,
-      nixos-hardware,
-      ...
-    }:
+    { nixpkgs, ... }@inputs:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
     in
     {
+      # A host per machine: hosts/<name> imports hosts/common and adds its
+      # hardware. inputs reach the modules for nixos-hardware, disko and Home
+      # Manager.
       nixosConfigurations.t14 = nixpkgs.lib.nixosSystem {
         inherit system;
-        modules = [
-          disko.nixosModules.disko
-          nixos-hardware.nixosModules.lenovo-thinkpad-t14
-          # Gen 2 Intel is Tiger Lake; nixos-hardware has no profile of its own for it.
-          "${nixos-hardware}/common/cpu/intel/tiger-lake"
-          ./hosts/t14
-          home-manager.nixosModules.home-manager
-          {
-            home-manager = {
-              useGlobalPkgs = true;
-              useUserPackages = true;
-              backupFileExtension = "pre-hm";
-              users.maro = ./home;
-            };
-          }
-        ];
+        specialArgs = { inherit inputs; };
+        modules = [ ./hosts/t14 ];
       };
 
       # The scripts on their own: nix build .#tt, nix run .#tt -- up.

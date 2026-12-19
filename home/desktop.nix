@@ -1,5 +1,6 @@
 # The sway session: window manager, bar, terminal, launcher, notifications,
-# lock and idle, clipboard history, polkit agent, file dialogs.
+# lock and idle, clipboard history, polkit agent, file dialogs. A host's
+# screens, lid, touchpad and battery: its home.nix (../hosts/t14/home.nix).
 {
   config,
   lib,
@@ -8,14 +9,6 @@
 }:
 let
   mod = "Mod4";
-  laptop = "eDP-1";
-  externals = [
-    "DP-1"
-    "DP-2"
-    "DP-3"
-    "DP-4"
-    "HDMI-A-1"
-  ];
   swaylock = lib.getExe config.programs.swaylock.package;
   scripts = pkgs.callPackage ../pkgs/scripts { };
   font = "Hack Nerd Font";
@@ -41,52 +34,12 @@ in
 
       output = {
         "*".bg = "~/.local/share/backgrounds/wallhaven-mlyx18_2560x1440.png fill";
-        # Laptop sits left of the Acer with bottom edges level: 360 = 1440 - 1080.
-        ${laptop} = {
-          scale = "1";
-          position = "0 360";
-        };
-        # Acer XV272U, matched by identifier so any port works. Sway takes the
-        # fastest 1440p mode offered: 60Hz via USB-C->HDMI adapter, 144Hz via
-        # USB-C->DP cable.
-        "Acer Technologies XV272U 0x10508FFC" = {
-          mode = "2560x1440@144Hz";
-          position = "1920 0";
-        };
       };
-
-      # A plugged-in monitor becomes the main screen with workspaces 1-4 and the
-      # laptop keeps only workspace 5. Without one, all five are on the laptop.
-      # Closing the lid disables the panel, so 5 joins the rest on the external
-      # and returns to the laptop when the lid opens.
-      workspaceOutputAssign =
-        map (ws: {
-          workspace = ws;
-          output = externals ++ [ laptop ];
-        }) (map toString (lib.range 1 4))
-        ++ [
-          {
-            workspace = "5";
-            output = [ laptop ] ++ externals;
-          }
-        ];
 
       input = {
         "type:keyboard" = {
           xkb_layout = "us,sk";
           xkb_variant = ",qwerty";
-        };
-        "type:touchpad" = {
-          natural_scroll = "enabled";
-          # Press anywhere = left, two-finger press/tap = right, three = middle.
-          click_method = "clickfinger";
-          tap = "enabled";
-          # Tap-then-touch would otherwise start a drag, selecting text under one finger.
-          drag = "disabled";
-          # PS/2 reports coarse, jumpy motion that acceleration would amplify.
-          accel_profile = "flat";
-          pointer_accel = "1";
-          scroll_factor = "0.5";
         };
       };
 
@@ -191,22 +144,7 @@ in
         Escape = "mode default";
       };
 
-      # Lid closed without an external monitor still suspends (logind).
-      bindswitches =
-        lib.mapAttrs
-          (_: action: {
-            inherit action;
-            reload = true;
-            locked = true;
-          })
-          {
-            "lid:on" = "output ${laptop} disable";
-            "lid:off" = "output ${laptop} enable";
-          };
-
-      # bindswitch only fires on change; cover starting sway with the lid shut.
       startup = [
-        { command = "grep -q closed /proc/acpi/button/lid/LID/state && swaymsg output ${laptop} disable"; }
         # Moves each new window's process into an app-*.scope of its own; left
         # in sway's session scope, systemd-oomd could only kill the whole
         # desktop.
@@ -244,136 +182,124 @@ in
   # Polling policy: nothing forks on a timer faster than once a minute. Blocks
   # that can react to events do (udev signal, D-Bus, netlink, inotify); the
   # intervals that remain are safety nets. Signals in use: 8 USB (udev rule in
-  # hosts/t14), 9 caffeine.
+  # ../hosts/common), 9 caffeine. The order is the bar's left to right; a host
+  # adds its hardware's blocks (battery, backlight) between the two groups.
   programs.i3status-rust = {
     enable = true;
     bars.top = {
       theme = "gruvbox-dark";
       icons = "material-nf";
-      blocks = [
-        {
-          block = "custom";
-          command = "usb-status";
-          json = true;
-          hide_when_empty = true;
-          interval = 300;
-          signal = 8;
-          format = " $text ";
-          click = [
-            {
-              button = "left";
-              cmd = "usb-menu";
-            }
-          ];
-        }
-        {
-          block = "custom";
-          command = "bt-status";
-          persistent = true;
-          format = " $text ";
-          click = [
-            {
-              button = "left";
-              cmd = "foot bluetui";
-            }
-          ];
-        }
-        {
-          block = "net";
-          format = " $icon {$ssid|$device} ";
-          inactive_format = " $icon -- ";
-          interval = 5;
-          click = [
-            {
-              button = "left";
-              cmd = "foot nmtui";
-            }
-          ];
-        }
-        {
-          block = "battery";
-          device = "BAT0";
-          # Matches UPower's low and critical levels (hosts/t14).
-          warning = 15;
-          critical = 5;
-          format = " $icon $percentage ";
-          full_format = " $icon $percentage ";
-          empty_format = " $icon $percentage ";
-          interval = 30;
-        }
-        # inotify on sysfs, no interval to set. Scroll changes brightness.
-        {
-          block = "backlight";
-          device = "intel_backlight";
-          format = " $icon $brightness ";
-        }
-        # No keyboard-backlight block: reading that LED is an ACPI call and
-        # nothing signals its changes, so showing it means polling.
-        {
-          block = "keyboard_layout";
-          driver = "sway";
-          format = "$layout";
-          mappings = {
-            "English (US)" = "US";
-            "Slovak (QWERTY)" = "SK";
-          };
-        }
-        {
-          block = "sound";
-          driver = "pulseaudio";
-          format = "$icon {$volume.eng(w:2)|—}";
-          max_vol = 100;
-          click = [
-            {
-              button = "left";
-              cmd = "foot wiremix";
-            }
-          ];
-        }
-        {
-          block = "custom";
-          command = "echo '󰌾'";
-          interval = "once";
-          format = " $text ";
-          click = [
-            {
-              button = "left";
-              cmd = "1password --toggle";
-            }
-          ];
-        }
-        # The interval only ticks the minutes left; caffeine-menu signals on change.
-        {
-          block = "custom";
-          command = "caffeine-status";
-          json = true;
-          interval = 60;
-          signal = 9;
-          format = " $text ";
-          click = [
-            {
-              button = "left";
-              cmd = "caffeine-menu";
-            }
-          ];
-        }
-        {
-          block = "time";
-          format = " $timestamp.datetime(f:'%d %b %Y %H:%M') ";
-          interval = 60;
-        }
-        {
-          block = "custom";
-          command = "echo '󰐥'";
-          interval = "once";
-          format = " $text ";
-          click = [
-            {
-              button = "left";
-              cmd = "power-menu";
-            }
-          ];
-        }
+      blocks = lib.mkMerge [
+        (lib.mkOrder 900 [
+          {
+            block = "custom";
+            command = "usb-status";
+            json = true;
+            hide_when_empty = true;
+            interval = 300;
+            signal = 8;
+            format = " $text ";
+            click = [
+              {
+                button = "left";
+                cmd = "usb-menu";
+              }
+            ];
+          }
+          {
+            block = "custom";
+            command = "bt-status";
+            persistent = true;
+            format = " $text ";
+            click = [
+              {
+                button = "left";
+                cmd = "foot bluetui";
+              }
+            ];
+          }
+          {
+            block = "net";
+            format = " $icon {$ssid|$device} ";
+            inactive_format = " $icon -- ";
+            interval = 5;
+            click = [
+              {
+                button = "left";
+                cmd = "foot nmtui";
+              }
+            ];
+          }
+        ])
+        (lib.mkOrder 1100 [
+          # No keyboard-backlight block: reading that LED is an ACPI call and
+          # nothing signals its changes, so showing it means polling.
+          {
+            block = "keyboard_layout";
+            driver = "sway";
+            format = "$layout";
+            mappings = {
+              "English (US)" = "US";
+              "Slovak (QWERTY)" = "SK";
+            };
+          }
+          {
+            block = "sound";
+            driver = "pulseaudio";
+            format = "$icon {$volume.eng(w:2)|—}";
+            max_vol = 100;
+            click = [
+              {
+                button = "left";
+                cmd = "foot wiremix";
+              }
+            ];
+          }
+          {
+            block = "custom";
+            command = "echo '󰌾'";
+            interval = "once";
+            format = " $text ";
+            click = [
+              {
+                button = "left";
+                cmd = "1password --toggle";
+              }
+            ];
+          }
+          # The interval only ticks the minutes left; caffeine-menu signals on change.
+          {
+            block = "custom";
+            command = "caffeine-status";
+            json = true;
+            interval = 60;
+            signal = 9;
+            format = " $text ";
+            click = [
+              {
+                button = "left";
+                cmd = "caffeine-menu";
+              }
+            ];
+          }
+          {
+            block = "time";
+            format = " $timestamp.datetime(f:'%d %b %Y %H:%M') ";
+            interval = 60;
+          }
+          {
+            block = "custom";
+            command = "echo '󰐥'";
+            interval = "once";
+            format = " $text ";
+            click = [
+              {
+                button = "left";
+                cmd = "power-menu";
+              }
+            ];
+          }
+        ])
       ];
     };
   };
@@ -428,10 +354,6 @@ in
   services.mako = {
     enable = true;
     settings = {
-      # Notifications go to the Acer, matched by connector name only (mako
-      # can't match by identifier). If DP-3 isn't connected, they follow the
-      # focused output.
-      output = "DP-3";
       font = "${font} 11";
       # Wide enough that tt's "session: task — ⚠ waiting on you" stays on one line.
       width = 400;
@@ -507,7 +429,7 @@ in
             systemd
             libnotify
           ];
-          # Reading oomd's log needs the systemd-journal group (../hosts/t14).
+          # Reading oomd's log needs the systemd-journal group (../hosts/common).
           text = ''
             journalctl --follow --lines=0 --output=cat --unit=systemd-oomd |
                 while read -r line; do
