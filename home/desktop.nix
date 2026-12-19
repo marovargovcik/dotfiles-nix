@@ -138,7 +138,9 @@ in
           (lib.mapAttrs' (key: dir: lib.nameValuePair "${mod}+Shift+${key}" "move ${dir}") dirs)
           (lib.listToAttrs (map (ws: lib.nameValuePair "${mod}+${ws}" "workspace number ${ws}") workspaces))
           (lib.listToAttrs (
-            map (ws: lib.nameValuePair "${mod}+Shift+${ws}" "move container to workspace number ${ws}") workspaces
+            map (
+              ws: lib.nameValuePair "${mod}+Shift+${ws}" "move container to workspace number ${ws}"
+            ) workspaces
           ))
           {
             "${mod}+Return" = "exec foot";
