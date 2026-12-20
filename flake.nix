@@ -2,6 +2,8 @@
   description = "NixOS on a ThinkPad T14 Gen 2";
 
   inputs = {
+    # home/wallpaper.png is in Git LFS; without this the flake gets its pointer.
+    self.lfs = true;
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     home-manager = {
       url = "github:nix-community/home-manager/release-26.11";

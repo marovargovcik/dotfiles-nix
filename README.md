@@ -89,7 +89,6 @@ Secrets and logins, which stay out of the Nix store:
   trust both.
 - `fprintd-enroll` — fingerprint at the lock screen: Enter on an empty prompt,
   then touch the reader.
-- Wallpaper → `~/.local/share/backgrounds/wallhaven-mlyx18_2560x1440.png`.
 
 Add an app to the launcher:
 

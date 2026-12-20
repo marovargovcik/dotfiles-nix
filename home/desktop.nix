@@ -33,7 +33,7 @@ in
       menu = "env XDG_DATA_HOME=$HOME/.config/fuzzel XDG_DATA_DIRS=$HOME/.config/fuzzel fuzzel";
 
       output = {
-        "*".bg = "~/.local/share/backgrounds/wallhaven-mlyx18_2560x1440.png fill";
+        "*".bg = "${./wallpaper.png} fill";
       };
 
       input = {
