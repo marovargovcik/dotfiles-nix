@@ -26,7 +26,7 @@ only what Nix can't carry: firmware, the install, and the manual steps after it.
 ## 1. Install — DESTRUCTIVE
 
 Write the [NixOS minimal ISO](https://channels.nixos.org/nixos-26.11/latest-nixos-minimal-x86_64-linux.iso)
-to a USB stick and boot it with F12:
+to a USB stick and boot it in UEFI mode:
 
 ```sh
 sudo dd if=latest-nixos-minimal-x86_64-linux.iso of=/dev/<stick> bs=4M status=progress oflag=sync
@@ -39,12 +39,27 @@ sudo systemctl start wpa_supplicant
 wpa_cli                       # add_network, set_network 0 ssid "<name>", set_network 0 psk "<key>", enable_network 0
 ```
 
-`install.sh` wipes the NVMe, lays it out as `hosts/t14/disko.nix` describes,
-installs the system and asks for root's and maro's passwords:
+`<host>` is a directory in `hosts/`. A new machine starts as a copy of an
+existing one, with its disk in `disko.nix`, plus an entry in `flake.nix`.
 
 ```sh
-curl -LO https://raw.githubusercontent.com/marovargovcik/dotfiles-nix/main/install.sh
-sudo bash install.sh
+sudo -i
+export NIX_CONFIG='experimental-features = nix-command flakes'
+nix-shell -p git
+git clone https://github.com/marovargovcik/dotfiles-nix /tmp/dotfiles-nix
+cd /tmp/dotfiles-nix
+
+lsblk                         # the disk hosts/<host>/disko.nix names gets erased
+nix run github:nix-community/disko/latest -- --mode destroy,format,mount hosts/<host>/disko.nix
+nixos-generate-config --root /mnt --no-filesystems --show-hardware-config > hosts/<host>/hardware-configuration.nix
+git add hosts/<host>/hardware-configuration.nix
+
+nixos-install --flake .#<host>  # asks for root's password
+nixos-enter --root /mnt -c 'passwd maro'
+
+mkdir -p /mnt/home/maro/projects
+cp -r /tmp/dotfiles-nix /mnt/home/maro/projects/dotfiles-nix
+nixos-enter --root /mnt -c 'chown -R maro:users /home/maro/projects'
 reboot
 ```
 
@@ -52,18 +67,18 @@ reboot
 
 Log in as `maro` at tuigreet; sway starts. Wi-Fi, if not joined already: `nmtui`
 (bar click). Commit the hardware configuration the install generated, and push
-once the SSH key is in place (§3):
+once gh is logged in (§3):
 
 ```sh
 cd ~/projects/dotfiles-nix
-git commit -m "t14: hardware configuration" hosts/t14/hardware-configuration.nix
+git commit -m "<host>: hardware configuration" hosts/<host>/hardware-configuration.nix
 git push
 ```
 
 Every change after that, system or user:
 
 ```sh
-sudo nixos-rebuild switch --flake ~/projects/dotfiles-nix#t14
+sudo nixos-rebuild switch --flake ~/projects/dotfiles-nix#<host>
 ```
 
 Flakes see tracked files only: `git add` a new file before rebuilding.
@@ -72,8 +87,9 @@ Flakes see tracked files only: `git add` a new file before rebuilding.
 
 Secrets and logins, which stay out of the Nix store:
 
-- 1Password: sign in. SSH key → `~/.ssh/github` (0600). A new destination gets
-  its own key and a Host block in `home/git.nix`.
+- 1Password: sign in. A new SSH destination gets its own key and a Host block
+  in `home/git.nix`.
+
 - WireGuard: import each tunnel from 1Password into NetworkManager, then
   delete the file; nmtui's *Activate a connection* turns it on and off.
 
@@ -83,10 +99,11 @@ Secrets and logins, which stay out of the Nix store:
   rm <name>.conf
   ```
 
-- `gh auth login` (SSH, the existing `~/.ssh/github` key) — for gh; git uses the
-  key.
+- `gh auth login` (HTTPS) — logs in gh and, through it, git.
+
 - `claude` and `codex login`. Codex asks to trust tt's hooks, and each repo;
   trust both.
+
 - `fprintd-enroll` — fingerprint at the lock screen: Enter on an empty prompt,
   then touch the reader.
 

@@ -24,13 +24,13 @@
     };
   };
 
-  # git reaches GitHub over SSH with ~/.ssh/github (programs.ssh below); gh
-  # clones and checks out the same way. gh itself needs `gh auth login`.
+  # git reaches GitHub over HTTPS with gh as its credential helper; one
+  # `gh auth login` logs in both.
   programs.gh = {
     enable = true;
-    gitCredentialHelper.enable = false;
+    gitCredentialHelper.enable = true;
     settings = {
-      git_protocol = "ssh";
+      git_protocol = "https";
       prompt = "enabled";
       aliases.co = "pr checkout";
     };
@@ -44,17 +44,13 @@
   programs.ssh = {
     enable = true;
     enableDefaultConfig = false;
-    # A key per destination, each named in its own Host block; IdentitiesOnly
-    # keeps ssh from offering every key in the agent to every server.
+    # For destinations other than GitHub: a key per destination, each named in
+    # its own Host block; IdentitiesOnly keeps ssh from offering every key in
+    # the agent to every server.
     settings = {
       "*" = {
         AddKeysToAgent = "yes";
         IdentitiesOnly = "yes";
-      };
-      "github.com" = {
-        HostName = "github.com";
-        User = "git";
-        IdentityFile = "~/.ssh/github";
       };
     };
   };
