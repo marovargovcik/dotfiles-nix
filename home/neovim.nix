@@ -1,5 +1,7 @@
-# Neovim: plugins and treesitter parsers from nixpkgs (pinned by flake.lock),
-# language servers on its PATH; the config itself is ./nvim.
+# Neovim: editor plugins and treesitter parsers from nixpkgs (pinned by
+# flake.lock); the config itself is ./nvim. Language servers and their setup
+# belong to each project: its devShell puts the servers on PATH and its
+# committed .nvim.lua (exrc, init.lua) starts them.
 { pkgs, ... }:
 {
   programs.neovim = {
@@ -17,22 +19,13 @@
         p.css
         p.scala
       ]))
-      nvim-lspconfig
-      nvim-metals
       fzf-lua
       diffview-nvim
       nvim-web-devicons # diffview's file icons
     ];
 
-    # On nvim's PATH only. Python's ruff comes from each project's .venv
-    # (init.lua); metals and the JDK from the project's devShell, which nvim is
-    # started inside (nvim-metals runs the metals on PATH).
+    # On nvim's PATH only: fzf-lua's finders.
     extraPackages = with pkgs; [
-      typescript-language-server
-      typescript
-      oxlint
-      oxfmt
-      basedpyright
       fzf
       fd
       ripgrep

@@ -54,9 +54,10 @@ vim.api.nvim_create_autocmd('LspProgress', {
   end,
 })
 
---- Handler for Metals' `metals/status` notification. Replaces nvim-metals' own,
---- which keeps only the text in a global and so cannot tell a connected build
---- server from a failed one: both send the same text at a different level.
+--- Handler for Metals' `metals/status` notification, which a Scala project's
+--- .nvim.lua registers on its metals client (statusBarProvider = 'on'). Keeps
+--- the level per status type, so a connected build server and a failed one,
+--- which send the same text at a different level, read differently.
 function M.on_metals_status(_, status, ctx)
   local by_type = metals[ctx.client_id] or {}
   metals[ctx.client_id] = by_type
