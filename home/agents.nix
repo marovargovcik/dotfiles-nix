@@ -24,6 +24,9 @@ in
     settings = {
       theme = "dark";
       editorMode = "vim";
+      # Classic renderer: output stays in tmux's scrollback. Fullscreen draws in
+      # the alternate screen, where copy mode (prefix+Esc) sees only one page.
+      tui = "default";
       disableAgentView = true;
       hooks = {
         SessionStart = ttHook "start";
