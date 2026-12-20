@@ -60,10 +60,11 @@ done
 
 mkdir -p /mnt/home/maro/projects
 cp -r "$repo" /mnt/home/maro/projects/dotfiles-nix
-# Pushed over SSH once the key is in place (README §3); cloned over HTTPS, as
-# the installer has no key.
+# Cloned over HTTPS, as the installer has no key; pushed over SSH once the key
+# is in place (README §3). Fetches stay on HTTPS: Nix fetches the flake's LFS
+# files from this URL, and under sudo it runs as root, which has no SSH key.
 [ "$repo_url" = https://github.com/marovargovcik/dotfiles-nix ] &&
-    git -C /mnt/home/maro/projects/dotfiles-nix remote set-url origin git@github.com:marovargovcik/dotfiles-nix.git
+    git -C /mnt/home/maro/projects/dotfiles-nix remote set-url --push origin git@github.com:marovargovcik/dotfiles-nix.git
 nixos-enter --root /mnt -c 'chown -R maro:users /home/maro/projects'
 
 # Wi-Fi profiles left in /run/wifi by whatever got the installer online: the
