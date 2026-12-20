@@ -106,11 +106,14 @@ A repo's CLAUDE.md reaches Codex as AGENTS.md: `ln -s CLAUDE.md AGENTS.md`.
 
 Nothing for development is installed globally (`home/dev.nix`). A project's
 runtimes, build tools and language servers come from its own `flake.nix`
-devShell; direnv loads it on `cd`, and Neovim started there finds them:
+devShell; direnv loads it on `cd`:
 
 ```sh
 echo "use flake" > .envrc && direnv allow
 ```
+
+Its committed `.nvim.lua` starts the servers in Neovim opened there; `:trust`
+it when Neovim asks.
 
 This repo works the same way: its lint and test tools are in `flake.nix`'s
 devShell. Once: `lefthook install`. Then `bats pkgs/*/test home/lf/test` and
