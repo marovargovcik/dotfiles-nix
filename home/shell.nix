@@ -122,7 +122,7 @@
       K = "half-up";
       gh = "cd ~";
       gc = "cd ~/.config";
-      gd = "cd ~/dotfiles-nix";
+      gd = "cd ~/projects/dotfiles-nix";
       "<delete>" = "delete";
       x = "cut";
       y = "copy";

@@ -43,11 +43,13 @@
       desktop = "${home}/desktop";
       download = "${home}/downloads";
       documents = "${home}/documents";
-      music = "${home}/music";
       pictures = "${home}/pictures";
       videos = "${home}/videos";
-      templates = "${home}/templates";
-      publicShare = "${home}/public";
+      projects = "${home}/projects";
+      # Unset: not created, and apps that ask get $HOME.
+      music = null;
+      templates = null;
+      publicShare = null;
     };
 
   # Font rendering is system-wide (fonts.fontconfig in ../hosts/t14).

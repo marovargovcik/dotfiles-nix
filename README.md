@@ -55,7 +55,7 @@ Log in as `maro` at tuigreet; sway starts. Wi-Fi, if not joined already: `nmtui`
 once the SSH key is in place (§3):
 
 ```sh
-cd ~/dotfiles-nix
+cd ~/projects/dotfiles-nix
 git commit -m "t14: hardware configuration" hosts/t14/hardware-configuration.nix
 git push
 ```
@@ -63,7 +63,7 @@ git push
 Every change after that, system or user:
 
 ```sh
-sudo nixos-rebuild switch --flake ~/dotfiles-nix#t14
+sudo nixos-rebuild switch --flake ~/projects/dotfiles-nix#t14
 ```
 
 Flakes see tracked files only: `git add` a new file before rebuilding.
@@ -152,8 +152,8 @@ ls $XDG_RUNTIME_DIR/podman/podman.sock
 ## 7. Maintenance
 
 ```sh
-cd ~/dotfiles-nix && nix flake update                 # newer nixpkgs, Home Manager, disko, nixos-hardware
-sudo nixos-rebuild switch --flake ~/dotfiles-nix#t14
+cd ~/projects/dotfiles-nix && nix flake update                 # newer nixpkgs, Home Manager, disko, nixos-hardware
+sudo nixos-rebuild switch --flake ~/projects/dotfiles-nix#t14
 git commit -am "flake: update"
 fwupdmgr refresh && fwupdmgr get-updates          # firmware; fwupdmgr update to apply
 ```

@@ -2,7 +2,7 @@
 # Installs NixOS on the T14 from the minimal ISO, once it's online (README §1):
 # wipes the NVMe and lays it out per hosts/t14/disko.nix, installs the t14
 # system, sets root's and maro's passwords, and leaves the repo in
-# ~maro/dotfiles-nix with the generated hardware configuration staged.
+# ~maro/projects/dotfiles-nix with the generated hardware configuration staged.
 #
 #   curl -LO https://raw.githubusercontent.com/marovargovcik/dotfiles-nix/main/install.sh
 #   sudo bash install.sh
@@ -58,12 +58,13 @@ for user in root maro; do
     until nixos-enter --root /mnt -c "passwd $user"; do :; done
 done
 
-cp -r "$repo" /mnt/home/maro/dotfiles-nix
+mkdir -p /mnt/home/maro/projects
+cp -r "$repo" /mnt/home/maro/projects/dotfiles-nix
 # Pushed over SSH once the key is in place (README §3); cloned over HTTPS, as
 # the installer has no key.
 [ "$repo_url" = https://github.com/marovargovcik/dotfiles-nix ] &&
-    git -C /mnt/home/maro/dotfiles-nix remote set-url origin git@github.com:marovargovcik/dotfiles-nix.git
-nixos-enter --root /mnt -c 'chown -R maro:users /home/maro/dotfiles-nix'
+    git -C /mnt/home/maro/projects/dotfiles-nix remote set-url origin git@github.com:marovargovcik/dotfiles-nix.git
+nixos-enter --root /mnt -c 'chown -R maro:users /home/maro/projects'
 
 # Wi-Fi profiles left in /run/wifi by whatever got the installer online: the
 # new system joins the same network at first boot.
