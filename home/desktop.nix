@@ -104,7 +104,7 @@ in
               "exec swaynag -t warning -m 'You pressed the exit shortcut. Do you really want to exit sway? This will end your Wayland session.' -B 'Yes, exit sway' 'swaymsg exit'";
             "--release Mod1+Shift_L" = "exec swaymsg input type:keyboard xkb_switch_layout next";
 
-            "${mod}+b" = "splith";
+            "${mod}+b" = "exec firefox";
             "${mod}+v" = "splitv";
             "${mod}+s" = "layout stacking";
             "${mod}+w" = "layout tabbed";
@@ -341,6 +341,17 @@ in
       };
     };
   };
+
+  # Apps in the launcher (wayland.windowManager.sway.config.menu).
+  # The system's own entries: osConfig's firefox package isn't the installed one.
+  xdg.configFile."fuzzel/applications/firefox.desktop".source =
+    config.lib.file.mkOutOfStoreSymlink "/run/current-system/sw/share/applications/firefox.desktop";
+
+  # gnome-keyring can't create login.keyring in a missing directory, and a
+  # fresh home has none: 1Password's 2FA then never saves.
+  home.activation.keyrings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    run mkdir -m 700 -p "$HOME/.local/share/keyrings"
+  '';
 
   programs.fuzzel = {
     enable = true;
