@@ -71,16 +71,21 @@ default_base() {
     echo "$base"
 }
 
-# add_worktree <root> <path> <branch> <base>: a worktree for the branch, which starts at base when it's new.
+# add_worktree <root> <path> <branch> <base>: a worktree for the branch, which starts at base when it's new. The base
+# is kept in the branch's config (branch.<branch>.ttBase), by name (HEAD: the branch it is), for tt supervise to count
+# commits ahead of and see it move; it goes with the branch, through tt archive and restore.
 add_worktree() {
     local root=$1 path=$2 branch=$3 base=$4
     if git -C "$root" show-ref -q --verify "refs/heads/$branch"; then
         git -C "$root" worktree add -q "$path" "$branch"
+        [ -z "$base" ] || git -C "$root" config "branch.$branch.ttBase" "$base"
         return
     fi
     [ -n "$base" ] || base=$(default_base "$root")
     # --no-track: the new branch's upstream isn't the base, so a bare `git push` can't land on main.
     git -C "$root" worktree add -q --no-track -b "$branch" "$path" "$base"
+    [ "$base" != HEAD ] || base=$(git -C "$root" symbolic-ref -q --short HEAD) || return 0
+    git -C "$root" config "branch.$branch.ttBase" "$base"
 }
 
 # new [-p prompt] [branch] [base]: a worktree and window for the repo in $PWD, the agent started on the prompt;

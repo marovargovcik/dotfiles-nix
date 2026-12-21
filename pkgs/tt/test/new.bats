@@ -97,11 +97,20 @@ PYTHON
     assert_failure
 }
 
+@test "the branch keeps its base by name: the one given, else the default branch" {
+    git branch base
+    "$tt" new feat/x base </dev/null
+    "$tt" new feat/y </dev/null
+    assert_equal "$(git config branch.feat/x.ttBase) $(git config branch.feat/y.ttBase)" "base main"
+}
+
 @test "an existing branch is checked out in the worktree" {
     git branch old
     run "$tt" new old </dev/null
     assert_success
     assert_equal "$(git -C "$TT_WORKTREES/app/old" branch --show-current)" old
+    run git config branch.old.ttBase
+    assert_failure
 }
 
 @test "a worktree that exists already is refused" {

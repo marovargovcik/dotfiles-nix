@@ -14,7 +14,8 @@
 #                                      session, j/k move it, l or esc drop it
 #   tt proj [dir]                      the repo's session: the agent in window "orch" (the main checkout) and in
 #                                      a window per worktree; creates what's missing, then switches to it
-#   tt new [-p prompt] [branch] [base] worktree + window for the repo in $PWD, starts the agent on prompt
+#   tt new [-p prompt] [branch] [base] worktree + window for the repo in $PWD, starts the agent on prompt;
+#                                      a new branch keeps its base in git config branch.<branch>.ttBase
 #   tt archive <window...>             removes the tasks' worktrees (branches stay), logs them for restore
 #   tt restore [-p prompt] <key>       the newest archived task whose branch has key: same path, same branch,
 #                                      the agent resuming on prompt
@@ -145,7 +146,7 @@ _ui-archive) ui_archive "${@:2}" ;;
 _ui-restore) ui_restore "$2" ;;
 _ui-key) ui_key "${@:2}" ;;
 *)
-    sed -n '5,45s/^# \{0,1\}//p' "$0" >&2
+    sed -n '5,46s/^# \{0,1\}//p' "$0" >&2
     exit 2
     ;;
 esac
