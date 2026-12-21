@@ -41,6 +41,7 @@ sv_facts_every=${TT_SUPERVISE_FACTS:-180}
 # background subagent finishes.
 sv_settle=${TT_SUPERVISE_SETTLE:-60}
 sv_same_failure=3
+sv_gh_timeout=30
 
 # sv_say <text>: a line for the journal.
 sv_say() { printf '%s\n' "$1"; }
@@ -82,10 +83,11 @@ sv_base() {
         git -C "$3" symbolic-ref --short HEAD 2>/dev/null || echo main
 }
 
-# The jq for gh pr view: number, state (draft, open, merged, closed), the commit it's at, checks (none, failing,
-# pending, passing), and the failing ones, each its name and link.
+# The jq for gh pr list: the newest pull request whose head is the branch, in any state: number, state (draft, open,
+# merged, closed), the commit it's at, checks (none, failing, pending, passing), and the failing ones, each its name
+# and link. No pull request, an empty list, prints nothing.
 # shellcheck disable=SC2016 # jq's variables
-sv_pr_jq='(.statusCheckRollup // []) as $r
+sv_pr_jq='.[0] // empty | (.statusCheckRollup // []) as $r
     | [$r[] | select((.conclusion // .state // "") | test("^(FAILURE|TIMED_OUT|CANCELLED|ACTION_REQUIRED|STARTUP_FAILURE|ERROR)$"))] as $f
     | [.number,
        (if .state == "OPEN" then (if .isDraft then "draft" else "open" end) else .state | ascii_downcase end),
@@ -97,7 +99,8 @@ sv_pr_jq='(.statusCheckRollup // []) as $r
     | map(tostring) | join("\u001f")'
 
 # sv_facts <branch> <path> <root>: reads git and gh for the task into base, ahead, head, base_at, and pr, pr_state,
-# pr_head, checks, failing (empty without a pull request).
+# pr_head, checks, failing: empty without a pull request; pr "?" when gh failed or took over $sv_gh_timeout seconds,
+# which says nothing either way.
 sv_facts() {
     local branch=$1 path=$2 root=$3 out
     base=$(sv_base "$path" "$branch" "$root")
@@ -105,8 +108,11 @@ sv_facts() {
     head=$(git -C "$path" rev-parse HEAD 2>/dev/null) || head=
     base_at=$(git -C "$path" rev-parse -q --verify "$base^{commit}" 2>/dev/null) || base_at=gone
     pr='' pr_state='' pr_head='' checks='' failing=''
-    out=$(cd "$path" && gh pr view "$branch" --json number,isDraft,state,headRefOid,statusCheckRollup \
-        --jq "$sv_pr_jq" 2>/dev/null) || return 0
+    if ! out=$(cd "$path" && timeout "$sv_gh_timeout" gh pr list --head "$branch" --state all --limit 1 \
+        --json number,isDraft,state,headRefOid,statusCheckRollup --jq "$sv_pr_jq" 2>/dev/null); then
+        pr='?'
+        return 0
+    fi
     IFS=$us read -r pr pr_state pr_head checks failing <<<"$out"
 }
 
@@ -115,13 +121,27 @@ sv_describe() {
     local s=s line
     [ "$ahead" != 1 ] || s=
     line="$ahead commit$s ahead of $base"
-    if [ -z "$pr" ]; then
+    if [ "$pr" = '?' ]; then
+        line+=", PR unknown (gh failed)$(sv_last_known)"
+    elif [ -z "$pr" ]; then
         line+=", no PR"
     else
         line+=", $pr_state PR #$pr, checks: $checks"
         [ "$pr_head" = "$head" ] || line+=" (on an older commit: HEAD isn't pushed)"
     fi
     printf '%s\n' "$line"
+}
+
+# sv_last_known: what was last known of the task's pull request ($key.facts.pr), as "; last known: draft PR #7,
+# checks: passing".
+sv_last_known() {
+    local n state head checks
+    read -r n state head checks 2>/dev/null <"$key.facts.pr" || return 0
+    if [ -n "$n" ]; then
+        printf '; last known: %s PR #%s, checks: %s' "$state" "$n" "$checks"
+    else
+        printf '; last known: no PR'
+    fi
 }
 
 # sv_summary: what the orchestrator was last told of a task's pull request, to tell it again only when it changes.
@@ -151,7 +171,7 @@ sv_stopped() {
     [ -d "$path" ] || return 0
     sv_facts "$branch" "$path" "$root"
     key=$dir/$(sv_key "$branch")
-    sv_summary >"$key.facts.pr"
+    [ "$pr" = '?' ] || sv_summary >"$key.facts.pr"
     if [ "$checks" = failing ] && [ "$pr_head" = "$head" ]; then
         sv_failing "$branch" "$pane"
         return
@@ -257,6 +277,8 @@ sv_poll() {
         echo "$base_at" >"$key.facts.base"
         # A stop not settled yet (sv_settled) is no stop.
         case $state in done | asking) [ ! -f "$key.stop" ] || continue ;; *) continue ;; esac
+        # A failed look at gh is no change.
+        [ "$pr" != '?' ] || continue
         if ! IFS= read -r prev 2>/dev/null <"$key.facts.pr"; then
             sv_summary >"$key.facts.pr"
             continue

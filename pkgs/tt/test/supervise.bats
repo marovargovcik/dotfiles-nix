@@ -16,10 +16,16 @@ setup() {
     agent_in "$one" working
     agent_in "$two" working
     export TT_SUPERVISE_FACTS=0 TT_SUPERVISE_SETTLE=0
-    # gh: the pull request in $tmp/pr.json, else none.
-    # shellcheck disable=SC2016 # expanded by the stub
-    stub gh '[ -f "'"$tmp"'/pr.json" ] || exit 1
-jq -r "$(for a; do [ "$p" = --jq ] && echo "$a"; p=$a; done)" "'"$tmp"'/pr.json"'
+    # gh pr list: the pull request in $tmp/pr.json, else none; fails while $tmp/gh.fails is there. Its arguments go to
+    # $tmp/gh.log.
+    cat >"$tmp/bin/gh" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$tmp/gh.log"
+[ ! -e "$tmp/gh.fails" ] || exit 1
+for a; do [ "\$p" = --jq ] && q=\$a; p=\$a; done
+{ jq -s . "$tmp/pr.json" 2>/dev/null || echo "[]"; } | jq -r "\$q"
+EOF
+    chmod +x "$tmp/bin/gh"
     # systemd-run: the unit's name and command to $tmp/units, the command run in the background, as the service.
     # shellcheck disable=SC2016 # expanded by the stub
     stub systemd-run 'echo "$*" >>"'"$tmp"'/units"
@@ -320,4 +326,30 @@ supervising() { kill -0 "$(cat "$XDG_RUNTIME_DIR/tt/supervise/app/pid" 2>/dev/nu
     sleep 1
     run tmux capture-pane -p -J -t "$orch"
     refute_output --partial "Which way?"
+}
+
+@test "the PR is looked up by its head branch in any state; gh failing is unknown, never no PR, and no change" {
+    commit_in one
+    pr one '[]'
+    to "$one" "done"
+    tick
+    eventually shows "$orch" "one ($one) stopped: 1 commit ahead of main, draft PR #7, checks: none"
+    grep -qF "pr list --head one --state all --limit 1" "$tmp/gh.log"
+    touch "$tmp/gh.fails"
+    tick
+    tick
+    sleep 1
+    run tmux capture-pane -p -J -t "$orch"
+    refute_output --partial "no PR"
+    refute_output --partial "is done"
+    # Stopped again while gh fails: what was last known, marked so.
+    to "$one" working
+    to "$one" "done"
+    tick
+    eventually shows "$orch" "one ($one) stopped: 1 commit ahead of main, PR unknown (gh failed); last known: draft PR #7, checks: none"
+    rm "$tmp/gh.fails"
+    tick
+    sleep 1
+    run tmux capture-pane -p -J -t "$orch"
+    refute_output --partial "is done"
 }
