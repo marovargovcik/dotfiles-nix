@@ -80,8 +80,10 @@ mux_create_task() {
 mux_run() { tmux send-keys -t "$1" -l "$2" \; send-keys -t "$1" Enter; }
 
 # mux_send <pane> <text>: pastes the text into the pane's program and submits it. Bracketed paste (-p) keeps
-# newlines from submitting early; Enter goes separately, after the TUI has taken the paste in.
+# newlines from submitting early; Enter goes separately, after the TUI has taken the paste in. Noted as tt's (sent):
+# a working agent queues it and submits it later.
 mux_send() {
+    sent "$1" "$2"
     printf %s "$2" | tmux load-buffer -b tt-send -
     tmux paste-buffer -p -d -b tt-send -t "$1"
     sleep 0.3
@@ -141,6 +143,7 @@ mux_first_prompt() {
 # #{pane_title}) only from a prompt typed in. The prompt stays in a file, tagged on the pane, until the agent takes it.
 mux_handoff() {
     local file command
+    sent "$1" "$3"
     file=$(mktemp "${TMPDIR:-/tmp}/tt-handoff.XXXXXX")
     printf %s "$3" >"$file"
     tmux set -p -t "$1" @tt_handoff "$file"

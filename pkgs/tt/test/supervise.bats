@@ -371,3 +371,48 @@ supervising() { kill -0 "$(cat "$XDG_RUNTIME_DIR/tt/supervise/app/pid" 2>/dev/nu
     sleep 1
     assert_equal "$(tmux capture-pane -p -J -t "$orch")" "$before"
 }
+
+# submitted <pane> <prompt>: the pane's agent takes a prompt in: its UserPromptSubmit hook.
+submitted() {
+    jq -nc --arg s "claude-${1#%}" --arg p "$2" '{session_id: $s, hook_event_name: "UserPromptSubmit", prompt: $p}' |
+        TMUX_PANE=$1 "$tt" state working
+}
+
+@test "a task its person types into is theirs: told once, then nothing of it, until tt gives it work again" {
+    to "$one" "done"
+    submitted "$one" "Drop it: close the PR and cancel the tickets"
+    assert_equal "$(tag "$one" @attended)" 1
+    tick
+    eventually shows "$orch" "one ($one): its person took it over; left alone until tt gives it work again"
+    to "$one" "done" 'Should I go ahead with 1-3?'
+    tick
+    run "$tt" supervise status app
+    assert_line "one ($one) asking, its person's (attended) → $orch"
+    sleep 1
+    run tmux capture-pane -p -J -t "$orch"
+    refute_output --partial "Should I go ahead"
+    # Work from the orchestrator, delivered while it works (queued) and submitted later, hands it back.
+    to "$one" working
+    TMUX_PANE=$orch "$tt" send "$one" "Carry on with the review.
+Then stop." >/dev/null
+    submitted "$one" "Carry on with the review.
+Then stop."
+    assert_equal "$(tag "$one" @attended)" ""
+    to "$one" "done" 'Merge it?'
+    tick
+    eventually shows "$orch" "one ($one) asks: Merge it?"
+}
+
+@test "prompts tt gives, on its command line or pasted, aren't its person's" {
+    TMUX_PANE=$orch "$tt" send "$two" "Rename it" >/dev/null
+    submitted "$two" "Rename it"
+    assert_equal "$(tag "$two" @attended)" ""
+    "$tt" archive "$(window_of "$TT_WORKTREES/app/one")" 2>/dev/null
+    "$tt" restore -p "Pick it up again" one </dev/null >/dev/null
+    one=$(pane_of "$TT_WORKTREES/app/one")
+    agent_in "$one"
+    submitted "$one" "Pick it up again"
+    assert_equal "$(tag "$one" @attended)" ""
+    submitted "$one" "something I typed"
+    assert_equal "$(tag "$one" @attended)" 1
+}

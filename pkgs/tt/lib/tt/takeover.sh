@@ -81,5 +81,6 @@ run_agent() {
     tmux set "${p[@]}" @agent_session_claude "$sc" \; set "${p[@]}" @agent_session_codex "$sx" \; \
         set "${p[@]}" @agent_transcript_claude "$tc" \; set "${p[@]}" @agent_transcript_codex "$tx" \; \
         set "${p[@]}" @agent_switched "${now:-$since}"
+    [ -z "$prompt" ] || sent "$pane" "$prompt"
     mux_run "$pane" "$(resume_cmd "$to" "$session" "$prompt")"
 }

@@ -18,6 +18,9 @@
 # A task's orchestrator is the one that started it, or last sent it work (@orch on its window, set by dispatched);
 # a session may have several. One supervisor per session still: one reader of its event log.
 #
+# A task its person typed into (@attended, set by tt state) is theirs: the orchestrator is told so once, then nothing
+# of its questions, stops or prompts, until tt gives it work again (tt send).
+#
 # What it keeps, a directory per session in $sv_root: pid (the supervisor running), offset (how far into the log),
 # outbox (what the orchestrators haven't been sent yet, each line after its task's pane), facts.at (when git and gh
 # were last read), and per task, by branch: .facts (pull request and base as last told), .fail (failing checks, how
@@ -216,6 +219,11 @@ sv_read() {
             rm -f "$key.blocked"
             printf '%s%s%s%s%s%s%s%s%s\n' "$t" "$us" "$pane" "$us" "$branch" "$us" "$state" "$us" "$asked" >"$key.stop"
             ;;
+        attended)
+            rm -f "$key.blocked" "$key.stop"
+            sv_out "$pane" "$branch ($pane): its person took it over; left alone until tt gives it work again"
+            ;;
+        handed) ;;
         *) rm -f "$key.blocked" "$key.stop" ;;
         esac
     done < <(sv_events | fields)
@@ -231,7 +239,8 @@ sv_settled() {
         IFS=$us read -r t pane branch state asked <"$f"
         [ $((now - t)) -ge "$sv_settle" ] || continue
         rm -f "$f"
-        [ "$(tmux display -p -t "$pane" "$live_state" 2>/dev/null)" = "$state" ] || continue
+        # Its person's now (attended): theirs to answer.
+        [ "$(tmux display -p -t "$pane" "$live_state:#{@attended}" 2>/dev/null)" = "$state:" ] || continue
         if [ "$state" = asking ]; then
             sv_stopped "$branch" "$pane" "${asked:-(no question)}"
         else
@@ -242,7 +251,7 @@ sv_settled() {
 
 # sv_blocked: a task blocked for $sv_blocked_after seconds, and still blocked, gets its person notified, once.
 sv_blocked() {
-    local f t pane asked told branch now
+    local f t pane asked told branch attended now
     now=$(date +%s)
     for f in "$dir"/*.blocked; do
         [ -f "$f" ] || continue
@@ -252,9 +261,11 @@ sv_blocked() {
             rm -f "$f"
             continue
         fi
-        branch=$(tmux display -p -t "$pane" '#{@task}')
+        IFS=$us read -r branch attended < <(tmux display -p -t "$pane" "#{@task}$us#{@attended}")
         TMUX_PANE=$pane alert blocked "$asked"
         printf '%s%s%s%s%s%stold\n' "$t" "$us" "$pane" "$us" "$asked" "$us" >"$f"
+        # Its person is at it (attended): theirs alone.
+        [ -z "$attended" ] || continue
         sv_out "$pane" "$branch ($pane) has been blocked $(((now - t) / 60)) min on a prompt only its person can answer ($asked); they were notified"
     done
 }
@@ -264,14 +275,14 @@ sv_blocked() {
 # stopped, done (the stop itself was told once, by sv_stopped): failing checks go to the task (sv_failing), the rest
 # to the orchestrator. A task at work is left until it stops.
 sv_poll() {
-    local at now pane branch path state key base ahead head base_at pr pr_state pr_head checks failing prev
+    local at now pane branch path state attended key base ahead head base_at pr pr_state pr_head checks failing prev
     now=$(date +%s)
     read -r at 2>/dev/null <"$dir/facts.at" || at=0
     [ $((now - at)) -ge "$sv_facts_every" ] || return 0
     echo "$now" >"$dir/facts.at"
     ! git -C "$root" remote get-url origin >/dev/null 2>&1 ||
         GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' git -C "$root" fetch -q origin 2>/dev/null || true
-    while IFS=$us read -r pane branch path state; do
+    while IFS=$us read -r pane branch path state attended; do
         [ -n "$branch" ] && [ -d "$path" ] || continue
         key=$dir/$(sv_key "$branch")
         sv_facts "$branch" "$path" "$root"
@@ -283,7 +294,7 @@ sv_poll() {
         echo "$base_at" >"$key.facts.base"
         # A stop not settled yet (sv_settled) is no stop. A question is told once, with the facts then: its answer is
         # what matters, not checks finishing meanwhile.
-        case $state in done) [ ! -f "$key.stop" ] || continue ;; *) continue ;; esac
+        case $state in done) [ ! -f "$key.stop" ] && [ -z "$attended" ] || continue ;; *) continue ;; esac
         # A failed look at gh is no change.
         [ "$pr" != '?' ] || continue
         if ! IFS= read -r prev 2>/dev/null <"$key.facts.pr"; then
@@ -298,8 +309,8 @@ sv_poll() {
             [ "$checks" = failing ] || rm -f "$key.fail"
             sv_out "$pane" "$branch ($pane) PR changed, still stopped: $(sv_describe)"
         fi
-    done < <(tmux list-panes -s -t "$s" -F "$(formats "#{pane_id}" "#{@task}" "#{@task_path}" "$live_state")" |
-        fields)
+    done < <(tmux list-panes -s -t "$s" \
+        -F "$(formats "#{pane_id}" "#{@task}" "#{@task_path}" "$live_state" "#{@attended}")" | fields)
 }
 
 # sv_flush: what's in the outbox goes to each task's orchestrator (sv_orch), all of its lines in one tt send; kept for
@@ -391,7 +402,7 @@ supervise_start() {
 # supervise_status [session]: whether the session's supervisor runs, and each task it watches: its state, and the
 # orchestrator it reports to. Fails when none runs.
 supervise_status() {
-    local sname root unit pid s pane branch state up=0
+    local sname root unit pid s pane branch state attended up=0
     sv_session "${1:-}"
     unit=$(sv_unit "$sname")
     if pid=$(sv_running "$sname"); then
@@ -401,10 +412,11 @@ supervise_status() {
         up=1
     fi
     s=$(tmux display -p -t "=$sname:" '#{session_id}')
-    while IFS=$us read -r pane branch state; do
+    while IFS=$us read -r pane branch state attended; do
         [ -n "$branch" ] || continue
-        printf '%s (%s) %s → %s\n' "$branch" "$pane" "${state:-idle}" "$(sv_orch "$pane")"
-    done < <(tmux list-panes -s -t "$s" -F "$(formats '#{pane_id}' '#{@task}' "$live_state")" | fields)
+        if [ -n "$attended" ]; then attended=", its person's (attended)"; fi
+        printf '%s (%s) %s%s → %s\n' "$branch" "$pane" "${state:-idle}" "$attended" "$(sv_orch "$pane")"
+    done < <(tmux list-panes -s -t "$s" -F "$(formats '#{pane_id}' '#{@task}' "$live_state" '#{@attended}')" | fields)
     return "$up"
 }
 
