@@ -231,6 +231,8 @@ hook() { TMUX_PANE=$pane "$tt" state "$1" ${3:+"$3"} <<<"$2"; }
 @test "count ignores the tags of an agent that's gone" {
     hook start '{"session_id": "s1", "source": "startup"}'
     hook blocked '{"session_id": "s1"}'
+    # Once claude runs: before, bash would still be the pane's, and claude start after count.
+    eventually runs "$pane" claude
     tmux send-keys -t "$pane" C-d
     eventually runs "$pane" bash
     run "$tt" count

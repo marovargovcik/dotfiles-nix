@@ -32,6 +32,7 @@ rule() { printf '─%.0s' $(seq "$1"); }
     tmux set -p -t "$orch" @agent_since $(($(date +%s) - 120)) \; set -p -t "$task" @agent_since $(($(date +%s) - 10800))
     tmux select-pane -t "$task" -T '✳ Fix the login'
     shell=$(tmux split-window -d -P -F '#{pane_id}' -t "$task" -c "$tmp/app")
+    eventually runs "$shell" bash
     run find_rows
     assert_success
     assert_equal "$(plain <<<"$output" | tr '\t' '|')" "$(tag app session_id)|⚠ app $(rule 37) 2 windows
@@ -46,6 +47,7 @@ $(tag keep:0 window_id)|  └─ 0 bash       bash        home  keep:0"
 @test "a session's row, and a split window's, hold what's under them out of sight, so a search keeps them" {
     tmux select-pane -t "$task" -T '✳ Fix the login'
     shell=$(tmux split-window -d -P -F '#{pane_id}' -t "$task" -c "$tmp/app")
+    eventually runs "$shell" bash
     run find_rows
     assert_success
     under "$(tag app session_id)" | grep -qF 'Fix the login  app:1.0'
@@ -95,6 +97,7 @@ $(tag keep:0 window_id)|  └─ 0 bash       bash        home  keep:0"
 
 @test "a task's pull request, from its window's tag, in a column of its own" {
     eventually runs "$task" claude
+    eventually runs "$orch" claude
     tmux set -w -t app:1 @tt_pr '482 draft fail changes'
     run find_rows
     assert_success
@@ -115,6 +118,8 @@ $(tag keep:0 window_id)|  └─ 0 bash       bash        home  keep:0"
 
 @test "the preview of a split window stacks its panes, each under a tag" {
     shell=$(tmux split-window -d -P -F '#{pane_id}' -t "$task" -c "$tmp/app")
+    eventually runs "$task" claude
+    eventually runs "$shell" bash
     FZF_PREVIEW_LINES=10 FZF_PREVIEW_COLUMNS=30 run --keep-empty-lines "$tt" _preview "$(tag "$task" window_id)"
     assert_equal "$(plain <<<"$output" | grep -c 'app:1')" 2
     assert_line --index 0 --partial ' app:1.0  claude  task  ◀ ac'

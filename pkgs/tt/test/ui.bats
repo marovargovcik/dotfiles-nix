@@ -49,6 +49,9 @@ says() { [ "$(ask "$1")" = "$2" ]; }
 # listed: whether fzf lists as many rows as find has.
 listed() { says .totalCount "$(find_rows | wc -l | tr -d ' ')"; }
 
+# searching: whether find shows its search input, which / shows once it has unbound the codes.
+searching() { tmux capture-pane -p -t tt-ui | head -1 | grep -q "^/ "; }
+
 # order_is <sessions>: whether tt order lists the sessions, on one line.
 order_is() { [ "$("$tt" order | tr '\n' ' ')" = "$1" ]; }
 
@@ -265,9 +268,9 @@ order_is() { [ "$("$tt" order | tr '\n' ' ')" = "$1" ]; }
     rm "$tmp/bin/fzf"
     "$tt" up
     eventually listed
-    # Apart, as typed: in one read, fzf takes the t as a code before / has unbound the codes.
+    # Once / has unbound the codes: typed before, the t is taken as a code.
     tmux send-keys -t tt-ui /
-    sleep 0.2
+    eventually searching
     tmux send-keys -t tt-ui task
     eventually says .matchCount 2
     assert_equal "$(ask '.matches[].text' | cut -f1 | tr '\n' ' ')" "$(tag app session_id) $(tag app:1 window_id) "
@@ -282,12 +285,12 @@ order_is() { [ "$("$tt" order | tr '\n' ' ')" = "$1" ]; }
     eventually listed
     logged_tmux
     tmux set -t =tt-ui: @tt_ui_client /dev/pts/99
+    # Keys act in the order typed: once 2 has gone to its row, z has acted too.
     tmux send-keys -t tt-ui z
-    sleep 0.5
-    run grep -c switch-client "$tmp/tmux.log"
-    assert_output 0
     tmux send-keys -t tt-ui 2
     eventually grep -qF "switch-client -c /dev/pts/99 -t $(tag app:1 window_id) ;" "$tmp/tmux.log"
+    run grep -c switch-client "$tmp/tmux.log"
+    assert_output 1
 }
 
 @test "order: l grabs the session, j and k move it, l drops it; on find, j stays a code" {
@@ -338,6 +341,8 @@ order_is() { [ "$("$tt" order | tr '\n' ' ')" = "$1" ]; }
     tmux send-keys -t tt-ui Escape
     eventually test ! -e "$ui/ui.grab"
     tmux send-keys -t tt-ui j
-    sleep 0.3
+    # Keys act in the order typed: once k has moved the cursor, j has acted too.
+    tmux send-keys -t tt-ui k
+    eventually says '.current.text | split("\t")[0]' keep
     order_is "keep app "
 }

@@ -53,9 +53,12 @@ teardown_tt() {
 # start_tmux: a server with a plain session "keep", which tt's own tmux calls then use, its panes running bash
 # without the user's startup files.
 start_tmux() {
-    # Its first window too: the user's shell would set its title from their own startup files.
-    tmux -f /dev/null new-session -d -s keep -c "$HOME" 'bash --norc --noprofile' \; \
+    # Its first window too: the user's shell would set its title from their own startup files. Named, as bash: one
+    # named by automatic-rename can stay "tmux", named before the pane's process became bash.
+    tmux -f /dev/null new-session -d -s keep -n bash -c "$HOME" 'bash --norc --noprofile' \; \
         set -g default-command 'bash --norc --noprofile'
+    # Until then the pane runs tmux, forked, which rows that show what a pane runs would show.
+    eventually runs keep:0 bash
 }
 
 # stop_tmux: no server running, as before tt's first command after a reboot.

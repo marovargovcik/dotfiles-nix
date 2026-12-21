@@ -59,6 +59,8 @@ teardown() {
 }
 
 @test "a codex pane gets the hand-off pasted and submitted" {
+    # Once claude runs: before bash has set itself up, ctrl-c kills it, and the pane goes.
+    eventually runs "$pane" claude
     tmux send-keys -t "$pane" C-c
     eventually runs "$pane" bash
     tmux send-keys -t "$pane" codex Enter
