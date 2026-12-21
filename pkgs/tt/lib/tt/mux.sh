@@ -79,15 +79,28 @@ mux_create_task() {
 # mux_run <pane> <command>: types the command at the pane's shell prompt.
 mux_run() { tmux send-keys -t "$1" -l "$2" \; send-keys -t "$1" Enter; }
 
+# Claude Code's composer, empty: its marker, then nothing or the placeholder that suggests a prompt.
+claude_empty='^❯[[:space:] ]*(Try ".*")?[[:space:] ]*$'
+
 # mux_send <pane> <text>: pastes the text into the pane's program and submits it. Bracketed paste (-p) keeps
-# newlines from submitting early; Enter goes separately, after the TUI has taken the paste in. Noted as tt's (sent):
-# a working agent queues it and submits it later.
+# newlines from submitting early; Enter goes separately, after the TUI has taken the paste in. A working agent queues
+# it and submits it later.
 mux_send() {
-    sent "$1" "$2"
     printf %s "$2" | tmux load-buffer -b tt-send -
     tmux paste-buffer -p -d -b tt-send -t "$1"
     sleep 0.3
     tmux send-keys -t "$1" Enter
+}
+
+# mux_draft <pane> <agent>: whether Claude Code's composer holds a draft (its person typing): the screen's last line
+# starting with its marker has more on it than the placeholder. A paste would join the draft and submit it. Codex
+# shows varying placeholders, as text alone: it's never known to have one.
+mux_draft() {
+    local paste line
+    [ "$2" = claude ] || return 1
+    paste=$(tmux display -p -t "$1" '#{bracket_paste_flag}') && [ "$paste" = 1 ] || return 1
+    line=$(tmux capture-pane -p -J -t "$1" | grep '^❯' | tail -1) || return 1
+    [[ ! $line =~ $claude_empty ]]
 }
 
 # mux_input_row <pane> <agent>: the row containing the cursor in the agent's bracketed-paste TUI.
@@ -102,7 +115,7 @@ mux_input_row() {
 mux_first_prompt() {
     local pane=$1 agent=$2 file=$3 row i ready marker screen draft first buffer=${3##*/}
     case $agent in
-    claude) marker=❯ ready='^❯[[:space:] ]*(Try ".*")?[[:space:] ]*$' ;;
+    claude) marker=❯ ready=$claude_empty ;;
     codex) marker=› ready='^› Ask Codex to do anything[[:space:]]*$' ;;
     esac
     first=$(head -c 64 "$file")
@@ -143,7 +156,6 @@ mux_first_prompt() {
 # #{pane_title}) only from a prompt typed in. The prompt stays in a file, tagged on the pane, until the agent takes it.
 mux_handoff() {
     local file command
-    sent "$1" "$3"
     file=$(mktemp "${TMPDIR:-/tmp}/tt-handoff.XXXXXX")
     printf %s "$3" >"$file"
     tmux set -p -t "$1" @tt_handoff "$file"

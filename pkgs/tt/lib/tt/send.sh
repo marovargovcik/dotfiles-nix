@@ -12,7 +12,9 @@ source "${BASH_SOURCE[0]%/*}/agent.sh"
 
 # send <pane> <hand-off>: prompts the pane's agent, or starts the active provider's on it at a shell's prompt;
 # refuses a pane waiting on its person in a prompt (blocked), or running anything else. One that asks a question in
-# its text (asking) takes the hand-off as its answer, like a done one.
+# its text (asking) takes the hand-off as its answer, like a done one. A composer holding its person's draft gets
+# nothing either, exit 4: the paste would join the draft and submit it. Sent again later, it goes through once they've
+# submitted or cleared it.
 send() {
     local pane=${1:-} handoff=${2:-} info agent state cmd cwd
     [ -n "$pane" ] && [ -n "$handoff" ] || die "send needs a pane and a hand-off"
@@ -28,8 +30,12 @@ send() {
         echo "$pane: started $(provider)"
         return
     fi
+    [ "$state" != blocked ] || die "$pane is waiting on you; nothing sent"
+    if mux_draft "$pane" "$agent"; then
+        echo "tt: $pane has a draft in its prompt (its person typing); nothing sent, try again later" >&2
+        exit 4
+    fi
     case $state in
-    blocked) die "$pane is waiting on you; nothing sent" ;;
     working)
         mux_send "$pane" "$handoff"
         dispatched "$pane"

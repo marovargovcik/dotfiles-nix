@@ -372,84 +372,82 @@ supervising() { kill -0 "$(cat "$XDG_RUNTIME_DIR/tt/supervise/app/pid" 2>/dev/nu
     assert_equal "$(tmux capture-pane -p -J -t "$orch")" "$before"
 }
 
+# composer <pane> <line>: restarts the pane's claude as a TUI in bracketed-paste mode whose prompt shows the line;
+# what's pasted in after it shows on lines of its own.
+composer() {
+    eventually runs "$1" claude
+    tmux send-keys -t "$1" C-c
+    eventually runs "$1" bash
+    printf '%s' "$2" >"$tmp/composer"
+    # shellcheck disable=SC2016 # expanded by the stub
+    stub claude 'printf "\e[?2004h%s\n" "$(cat "'"$tmp"'/composer")"
+exec -a claude bash -c "while IFS= read -r line; do printf \"%s\\n\" \"\$line\"; done"'
+    tmux send-keys -t "$1" claude Enter
+    agent_in "$1"
+}
+
 # submitted <pane> <prompt>: the pane's agent takes a prompt in: its UserPromptSubmit hook.
 submitted() {
     jq -nc --arg s "claude-${1#%}" --arg p "$2" '{session_id: $s, hook_event_name: "UserPromptSubmit", prompt: $p}' |
         TMUX_PANE=$1 "$tt" state working
 }
 
-@test "a task its person types into is theirs: told once, then nothing of it, until tt gives it work again" {
+@test "a task its person types into is told of like any other: its questions, its stops, its failing checks" {
     to "$one" "done"
     submitted "$one" "Drop it: close the PR and cancel the tickets"
-    assert_equal "$(tag "$one" @attended)" 1
-    tick
-    eventually shows "$orch" "one ($one): its person took it over; left alone until tt gives it work again"
     to "$one" "done" 'Should I go ahead with 1-3?'
     tick
+    eventually shows "$orch" "one ($one) asks: Should I go ahead with 1-3? [0 commits ahead of main, no PR]"
     run "$tt" supervise status app
-    assert_line "one ($one) asking, its person's (attended) → $orch"
-    eventually shows "$orch" "one ($one, its person's) stopped: 0 commits ahead of main, no PR"
-    run tmux capture-pane -p -J -t "$orch"
-    refute_output --partial "Should I go ahead"
-    # Work from the orchestrator, delivered while it works (queued) and submitted later, hands it back.
-    to "$one" working
-    TMUX_PANE=$orch "$tt" send "$one" "Carry on with the review.
-Then stop." >/dev/null
-    submitted "$one" "Carry on with the review.
-Then stop."
-    assert_equal "$(tag "$one" @attended)" ""
-    to "$one" "done" 'Merge it?'
-    tick
-    eventually shows "$orch" "one ($one) asks: Merge it?"
-}
-
-@test "an attended task's stop is told once, as facts: its failing checks go to nobody, and nothing to it" {
+    assert_line "one ($one) asking → $orch"
     submitted "$one" "I'll take it from here"
-    commit_in one
-    commit_in one
     commit_in one
     pr one "$failing"
     to "$one" "done"
     tick
-    eventually shows "$orch" "one ($one, its person's) stopped: 3 commits ahead of main, draft PR #7, checks: failing"
+    eventually shows "$one" "Checks fail on PR #7: test https://ci/1."
+    run tmux capture-pane -p -J -t "$orch"
+    refute_output --partial "took"
+}
+
+@test "what goes to a task whose prompt holds its person's draft waits until the draft is gone" {
+    composer "$one" '❯ half a thought'
+    commit_in one
+    pr one "$failing"
+    to "$one" "done"
     tick
-    pr one '[{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}]'
+    tick
+    sleep 1
+    run tmux capture-pane -p -J -t "$one"
+    refute_output --partial "Checks fail"
+    run tmux capture-pane -p -J -t "$orch"
+    refute_output --partial "one ($one)"
+    composer "$one" '❯ Try "fix lint errors"'
+    tick
+    eventually shows "$one" "Checks fail on PR #7: test https://ci/1."
+}
+
+@test "a draft's task that works again drops what waited: its next stop is told afresh" {
+    composer "$one" '❯ half a thought'
+    commit_in one
+    pr one "$failing"
+    to "$one" "done"
+    tick
+    test -f "$XDG_RUNTIME_DIR/tt/supervise/app/one.resend"
+    to "$one" working
+    tick
+    run test -f "$XDG_RUNTIME_DIR/tt/supervise/app/one.resend"
+    assert_failure
+}
+
+@test "messages wait while the orchestrator's prompt holds its person's draft" {
+    composer "$orch" '❯ a thought of my own'
+    to "$one" "done"
     tick
     sleep 1
     run tmux capture-pane -p -J -t "$orch"
-    assert_equal "$(grep -c "one ($one" <<<"$output")" 2
-    run tmux capture-pane -p -J -t "$one"
-    refute_output --partial "Checks fail"
-}
-
-@test "prompts the harness gives (a background job's notice, another session's message) aren't its person's" {
-    submitted "$one" "<task-notification>
-<task-id>b1</task-id><status>completed</status>
-</task-notification>"
-    submitted "$one" "Another Claude session sent a message: the API is merged"
-    jq -nc --arg s "claude-${one#%}" \
-        '{session_id: $s, hook_event_name: "UserPromptSubmit", prompt: "ping", origin: {kind: "peer"}}' |
-        TMUX_PANE=$one "$tt" state working
-    assert_equal "$(tag "$one" @attended)" ""
-    # Nor do they hand back a pane its person has.
-    submitted "$one" "something I typed"
-    submitted "$one" "<task-notification>done</task-notification>"
-    assert_equal "$(tag "$one" @attended)" 1
-    run cut -f5 "$XDG_RUNTIME_DIR/tt/events/app.log"
-    assert_equal "$(grep -c attended <<<"$output")" 1
-    refute_output --partial handed
-}
-
-@test "prompts tt gives, on its command line or pasted, aren't its person's" {
-    TMUX_PANE=$orch "$tt" send "$two" "Rename it" >/dev/null
-    submitted "$two" "Rename it"
-    assert_equal "$(tag "$two" @attended)" ""
-    "$tt" archive "$(window_of "$TT_WORKTREES/app/one")" 2>/dev/null
-    "$tt" restore -p "Pick it up again" one </dev/null >/dev/null
-    one=$(pane_of "$TT_WORKTREES/app/one")
-    agent_in "$one"
-    submitted "$one" "Pick it up again"
-    assert_equal "$(tag "$one" @attended)" ""
-    submitted "$one" "something I typed"
-    assert_equal "$(tag "$one" @attended)" 1
+    refute_output --partial "one ($one) stopped"
+    composer "$orch" '❯ '
+    tick
+    eventually shows "$orch" "one ($one) stopped: 0 commits ahead of main, no PR"
 }

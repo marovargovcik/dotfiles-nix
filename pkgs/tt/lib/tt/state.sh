@@ -68,46 +68,6 @@ change_state() {
     notify
 }
 
-# sent_take <pane> <prompt>: whether tt gave the pane's agent the prompt it submits (sent), which is then no longer
-# waiting. Claude Code joins prompts queued while it works into one: every one in it goes.
-sent_take() {
-    local f=$sent_dir/${1#%} flat line hit=1 keep=''
-    [ -s "$f" ] || return 1
-    flat=$(printf '%s\n' "$2" | awk 'NF { $1 = $1; printf "%s ", $0 }')
-    while IFS= read -r line; do
-        if [[ $flat == *"$line"* ]]; then hit=0; else keep+=$line$'\n'; fi
-    done <"$f"
-    if [ -n "$keep" ]; then printf %s "$keep" >"$f"; else rm -f "$f"; fi
-    return "$hit"
-}
-
-# harness_prompt <origin kind> <prompt>: whether the agent's harness submitted the prompt itself, not a person: Claude
-# Code's notice that a background job finished, or a message from another session. The hook's input names the origin
-# when it carries one; else the prompt's opening words tell.
-harness_prompt() {
-    case $1 in task-notification | peer) return 0 ;; esac
-    case ${2#"${2%%[![:space:]]*}"} in
-    "<task-notification>"* | "Another Claude session sent a message:"*) return 0 ;;
-    esac
-    return 1
-}
-
-# prompted <agent> <prompt> [origin kind]: a prompt submitted in $TMUX_PANE. One tt gave it hands the pane back to its
-# orchestrator; one the harness gave it (harness_prompt) changes nothing; any other its person typed, and the pane is
-# theirs (@attended) until tt next gives it one. Each change goes to the event log, for tt supervise to leave an
-# attended pane alone.
-prompted() {
-    local attended
-    ! harness_prompt "${3:-}" "$2" || return 0
-    attended=$(tmux display -p -t "$TMUX_PANE" '#{@attended}')
-    if sent_take "$TMUX_PANE" "$2"; then
-        [ -z "$attended" ] || { tmux set -pu -t "$TMUX_PANE" @attended && log_event "$1" handed; }
-    elif [ -z "$attended" ]; then
-        tmux set -p -t "$TMUX_PANE" @attended 1
-        log_event "$1" attended
-    fi
-}
-
 # in_sight: whether someone looks at $TMUX_PANE: it's the active pane of its session's active window, on a client
 # whose terminal has focus (tmux learns that from foot's focus events: focus-events on). A pane shown in a terminal
 # behind the browser, or on another workspace, isn't.
@@ -146,9 +106,6 @@ state() {
     else
         ! in_sight || visible=1
         change_state "$agent" "$new" "$sid" "$cur" "$cur_state" "$visible" "$said"
-        # A prompt submitted (UserPromptSubmit, not PostToolUse): tt's, or its person's.
-        [ "$new" != working ] || [ "$(jq -r '.hook_event_name // ""' <<<"$input" 2>/dev/null)" != UserPromptSubmit ] ||
-            prompted "$agent" "$(jq -r '.prompt // ""' <<<"$input")" "$(jq -r '.origin.kind? // ""' <<<"$input")"
     fi
 }
 

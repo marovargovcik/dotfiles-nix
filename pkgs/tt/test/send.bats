@@ -30,6 +30,31 @@ teardown() {
     eventually shows "$pane" 'and this'
 }
 
+# composer <pane> <line>: restarts the pane's claude as a TUI in bracketed-paste mode whose prompt shows the line;
+# what's pasted in after it shows on lines of its own.
+composer() {
+    eventually runs "$1" claude
+    tmux send-keys -t "$1" C-c
+    eventually runs "$1" bash
+    printf '%s' "$2" >"$tmp/composer"
+    # shellcheck disable=SC2016 # expanded by the stub
+    stub claude 'printf "\e[?2004h%s\n" "$(cat "'"$tmp"'/composer")"
+exec -a claude bash -c "while IFS= read -r line; do printf \"%s\\n\" \"\$line\"; done"'
+    tmux send-keys -t "$1" claude Enter
+    agent_in "$1"
+}
+
+@test "a prompt holding its person's draft gets nothing, exit 4; once it's empty, or shows its placeholder, the hand-off" {
+    composer "$pane" '❯ half a thought'
+    run "$tt" send "$pane" 'look at this'
+    assert_failure 4
+    assert_output "tt: $pane has a draft in its prompt (its person typing); nothing sent, try again later"
+    composer "$pane" '❯ Try "fix lint errors"'
+    run "$tt" send "$pane" 'look at this'
+    assert_success
+    eventually shows "$pane" 'look at this'
+}
+
 @test "a blocked agent gets nothing" {
     agent_in "$pane" blocked
     run "$tt" send "$pane" 'and this'

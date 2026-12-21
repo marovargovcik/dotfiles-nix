@@ -18,15 +18,15 @@
 # A task's orchestrator is the one that started it, or last sent it work (@orch on its window, set by dispatched);
 # a session may have several. One supervisor per session still: one reader of its event log.
 #
-# A task its person typed into (@attended, set by tt state) is theirs: the orchestrator is told so once, then of each
-# stop only its facts, nothing of its questions or prompts, and the task is sent nothing, until tt gives it work again
-# (tt send).
+# Its person may type into any task, or an orchestrator, at any time; every task is told of all the same. What goes
+# to a pane whose composer holds their draft (tt send refuses it, exit 4) is tried again each tick (sv_resend,
+# sv_flush).
 #
 # What it keeps, a directory per session in $sv_root: pid (the supervisor running), offset (how far into the log),
 # outbox (what the orchestrators haven't been sent yet, each line after its task's pane), facts.at (when git and gh
 # were last read), and per task, by branch: .facts (pull request and base as last told), .fail (failing checks, how
-# many times in a row), .blocked (since when, the pane, what it asks; then "told"), .stop (since when it stopped, and
-# how, until it settles).
+# many times in a row), .resend (failing checks waiting on a draft: the pane, the text), .blocked (since when, the
+# pane, what it asks; then "told"), .stop (since when it stopped, and how, until it settles).
 
 [ -z "${tt_lib_supervise:-}" ] || return 0
 tt_lib_supervise=1
@@ -151,8 +151,8 @@ sv_last_known() {
 # sv_summary: what the orchestrator was last told of a task's pull request, to tell it again only when it changes.
 sv_summary() { printf '%s\n' "$pr $pr_state $pr_head $checks"; }
 
-# sv_failing <branch> <pane>: a stopped task's checks fail on what it pushed: it gets them, unless they're the same
-# ones for the third time in a row; then the orchestrator is told.
+# sv_failing <branch> <pane>: a stopped task's checks fail on what it pushed: it gets them (sv_to_task), unless
+# they're the same ones for the third time in a row; then the orchestrator is told.
 sv_failing() {
     local branch=$1 pane=$2 f prev n=1
     f=$dir/$(sv_key "$branch").fail
@@ -160,17 +160,48 @@ sv_failing() {
     printf '%s%s%s\n' "$failing" "$us" "$n" >"$f"
     if [ "$n" -ge "$sv_same_failure" ]; then
         sv_out "$pane" "$branch ($pane) stopped $n times on the same failure: $failing"
-    elif (send "$pane" "Checks fail on PR #$pr: $failing. gh pr checks and gh run view --log-failed show why." \
-        >/dev/null); then
-        sv_say "→ $branch: failing checks of PR #$pr"
     else
-        sv_out "$pane" "$branch ($pane) stopped with failing checks, and couldn't be sent them: $failing"
+        sv_to_task "$branch" "$pane" \
+            "Checks fail on PR #$pr: $failing. gh pr checks and gh run view --log-failed show why."
     fi
 }
 
-# sv_stopped <branch> <pane> [asked|-]: a task stopped: what it asks, if it asks, and its facts go to the orchestrator,
-# once for that stop; or, done, its failing checks to it. "-": its person's task (attended): its facts only, whether it
-# asks or fails, and nothing sent to it.
+# sv_to_task <branch> <pane> <text>: the text goes to the task. A draft of its person's in its composer (tt send's
+# exit 4) keeps it in $key.resend, for sv_resend to try again each tick; any other refusal goes to the orchestrator.
+sv_to_task() {
+    local branch=$1 pane=$2 text=$3 rc=0 f
+    f=$dir/$(sv_key "$branch").resend
+    (send "$pane" "$text" >/dev/null 2>&1) || rc=$?
+    case $rc in
+    0)
+        rm -f "$f"
+        sv_say "→ $branch: ${text%%:*}"
+        ;;
+    4)
+        [ -f "$f" ] || sv_say "→ $branch: waits on its person's draft: ${text%%:*}"
+        printf '%s%s%s\n' "$pane" "$us" "$text" >"$f"
+        ;;
+    *)
+        rm -f "$f"
+        sv_out "$pane" "$branch ($pane) couldn't be sent: $text"
+        ;;
+    esac
+}
+
+# sv_resend: what waits on a task's draft (sv_to_task) goes to it once the draft is gone. A task that works again
+# (its person submitted it) drops it: its next stop is told afresh.
+sv_resend() {
+    local f pane text branch
+    for f in "$dir"/*.resend; do
+        [ -f "$f" ] || continue
+        IFS=$us read -r pane text <"$f"
+        branch=$(tmux display -p -t "$pane" '#{@task}' 2>/dev/null) || branch=
+        if [ -z "$branch" ]; then rm -f "$f"; else sv_to_task "$branch" "$pane" "$text"; fi
+    done
+}
+
+# sv_stopped <branch> <pane> [asked]: a task stopped: what it asks, if it asks, and its facts go to the orchestrator,
+# once for that stop; or, done, its failing checks to it.
 sv_stopped() {
     local branch=$1 pane=$2 asked=${3:-} path key base ahead head base_at pr pr_state pr_head checks failing
     path=$(tmux display -p -t "$pane" '#{@task_path}' 2>/dev/null) || path=
@@ -178,10 +209,6 @@ sv_stopped() {
     sv_facts "$branch" "$path" "$root"
     key=$dir/$(sv_key "$branch")
     [ "$pr" = '?' ] || sv_summary >"$key.facts.pr"
-    if [ "$asked" = - ]; then
-        sv_out "$pane" "$branch ($pane, its person's) stopped: $(sv_describe)"
-        return
-    fi
     if [ -n "$asked" ]; then
         sv_out "$pane" "$branch ($pane) asks: $asked [$(sv_describe)]"
         return
@@ -225,12 +252,7 @@ sv_read() {
             rm -f "$key.blocked"
             printf '%s%s%s%s%s%s%s%s%s\n' "$t" "$us" "$pane" "$us" "$branch" "$us" "$state" "$us" "$asked" >"$key.stop"
             ;;
-        attended)
-            rm -f "$key.blocked" "$key.stop"
-            sv_out "$pane" "$branch ($pane): its person took it over; left alone until tt gives it work again"
-            ;;
-        handed) ;;
-        *) rm -f "$key.blocked" "$key.stop" ;;
+        *) rm -f "$key.blocked" "$key.stop" "$key.resend" ;;
         esac
     done < <(sv_events | fields)
 }
@@ -238,7 +260,7 @@ sv_read() {
 # sv_settled: a task stopped $sv_settle seconds ago, and stopped the same way still, is told: what it asks, or its
 # facts (sv_stopped). One that worked again in between never stopped.
 sv_settled() {
-    local f t pane branch state asked now attended
+    local f t pane branch state asked now
     now=$(date +%s)
     for f in "$dir"/*.stop; do
         [ -f "$f" ] || continue
@@ -246,11 +268,7 @@ sv_settled() {
         [ $((now - t)) -ge "$sv_settle" ] || continue
         rm -f "$f"
         [ "$(tmux display -p -t "$pane" "$live_state" 2>/dev/null)" = "$state" ] || continue
-        attended=$(tmux display -p -t "$pane" '#{@attended}' 2>/dev/null) || attended=
-        # Its person's (attended): theirs to answer; its orchestrator only learns where it stands.
-        if [ -n "$attended" ]; then
-            sv_stopped "$branch" "$pane" -
-        elif [ "$state" = asking ]; then
+        if [ "$state" = asking ]; then
             sv_stopped "$branch" "$pane" "${asked:-(no question)}"
         else
             sv_stopped "$branch" "$pane"
@@ -260,7 +278,7 @@ sv_settled() {
 
 # sv_blocked: a task blocked for $sv_blocked_after seconds, and still blocked, gets its person notified, once.
 sv_blocked() {
-    local f t pane asked told branch attended now
+    local f t pane asked told branch now
     now=$(date +%s)
     for f in "$dir"/*.blocked; do
         [ -f "$f" ] || continue
@@ -270,11 +288,9 @@ sv_blocked() {
             rm -f "$f"
             continue
         fi
-        IFS=$us read -r branch attended < <(tmux display -p -t "$pane" "#{@task}$us#{@attended}")
+        branch=$(tmux display -p -t "$pane" "#{@task}")
         TMUX_PANE=$pane alert blocked "$asked"
         printf '%s%s%s%s%s%stold\n' "$t" "$us" "$pane" "$us" "$asked" "$us" >"$f"
-        # Its person is at it (attended): theirs alone.
-        [ -z "$attended" ] || continue
         sv_out "$pane" "$branch ($pane) has been blocked $(((now - t) / 60)) min on a prompt only its person can answer ($asked); they were notified"
     done
 }
@@ -284,14 +300,14 @@ sv_blocked() {
 # stopped, done (the stop itself was told once, by sv_stopped): failing checks go to the task (sv_failing), the rest
 # to the orchestrator. A task at work is left until it stops.
 sv_poll() {
-    local at now pane branch path state attended key base ahead head base_at pr pr_state pr_head checks failing prev
+    local at now pane branch path state key base ahead head base_at pr pr_state pr_head checks failing prev
     now=$(date +%s)
     read -r at 2>/dev/null <"$dir/facts.at" || at=0
     [ $((now - at)) -ge "$sv_facts_every" ] || return 0
     echo "$now" >"$dir/facts.at"
     ! git -C "$root" remote get-url origin >/dev/null 2>&1 ||
         GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes' git -C "$root" fetch -q origin 2>/dev/null || true
-    while IFS=$us read -r pane branch path state attended; do
+    while IFS=$us read -r pane branch path state; do
         [ -n "$branch" ] && [ -d "$path" ] || continue
         key=$dir/$(sv_key "$branch")
         sv_facts "$branch" "$path" "$root"
@@ -303,7 +319,7 @@ sv_poll() {
         echo "$base_at" >"$key.facts.base"
         # A stop not settled yet (sv_settled) is no stop. A question is told once, with the facts then: its answer is
         # what matters, not checks finishing meanwhile.
-        case $state in done) [ ! -f "$key.stop" ] && [ -z "$attended" ] || continue ;; *) continue ;; esac
+        case $state in done) [ ! -f "$key.stop" ] || continue ;; *) continue ;; esac
         # A failed look at gh is no change.
         [ "$pr" != '?' ] || continue
         if ! IFS= read -r prev 2>/dev/null <"$key.facts.pr"; then
@@ -319,11 +335,12 @@ sv_poll() {
             sv_out "$pane" "$branch ($pane) PR changed, still stopped: $(sv_describe)"
         fi
     done < <(tmux list-panes -s -t "$s" \
-        -F "$(formats "#{pane_id}" "#{@task}" "#{@task_path}" "$live_state" "#{@attended}")" | fields)
+        -F "$(formats "#{pane_id}" "#{@task}" "#{@task_path}" "$live_state")" | fields)
 }
 
 # sv_flush: what's in the outbox goes to each task's orchestrator (sv_orch), all of its lines in one tt send; kept for
-# the next tick when there's no orchestrator to take them (none running, or blocked on a prompt).
+# the next tick when there's no orchestrator to take them (none running, blocked on a prompt, or its composer holding
+# its person's draft).
 sv_flush() {
     local task line orch keep=''
     local -A to=() raw=()
@@ -351,6 +368,7 @@ supervise_tick() {
     dir=$(sv_dir "$sname")
     mkdir -p "$dir"
     sv_read
+    sv_resend
     sv_settled
     sv_blocked
     sv_poll
@@ -411,7 +429,7 @@ supervise_start() {
 # supervise_status [session]: whether the session's supervisor runs, and each task it watches: its state, and the
 # orchestrator it reports to. Fails when none runs.
 supervise_status() {
-    local sname root unit pid s pane branch state attended up=0
+    local sname root unit pid s pane branch state up=0
     sv_session "${1:-}"
     unit=$(sv_unit "$sname")
     if pid=$(sv_running "$sname"); then
@@ -421,11 +439,10 @@ supervise_status() {
         up=1
     fi
     s=$(tmux display -p -t "=$sname:" '#{session_id}')
-    while IFS=$us read -r pane branch state attended; do
+    while IFS=$us read -r pane branch state; do
         [ -n "$branch" ] || continue
-        if [ -n "$attended" ]; then attended=", its person's (attended)"; fi
-        printf '%s (%s) %s%s → %s\n' "$branch" "$pane" "${state:-idle}" "$attended" "$(sv_orch "$pane")"
-    done < <(tmux list-panes -s -t "$s" -F "$(formats '#{pane_id}' '#{@task}' "$live_state" '#{@attended}')" | fields)
+        printf '%s (%s) %s → %s\n' "$branch" "$pane" "${state:-idle}" "$(sv_orch "$pane")"
+    done < <(tmux list-panes -s -t "$s" -F "$(formats '#{pane_id}' '#{@task}' "$live_state")" | fields)
     return "$up"
 }
 

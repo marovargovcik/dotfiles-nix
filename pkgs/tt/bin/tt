@@ -23,7 +23,8 @@
 #                                      closed (worktree with no window), session, shell. Exits 1 with
 #                                      "no place" when nothing matches, 3 with tmux's error when tmux can't be
 #                                      reached (Claude Code's sandbox denies its socket)
-#   tt send <pane> <hand-off>          prompts the pane's agent, or starts one there; refuses a blocked pane
+#   tt send <pane> <hand-off>          prompts the pane's agent, or starts one there; refuses a blocked pane,
+#                                      and one whose prompt holds its person's draft (exit 4: try again later)
 #   tt read <pane> [lines]             what the pane shows, plus its scrollback
 #   tt order [<session> <up|down>]     the order tt ui's find lists sessions in (saved by name, the rest after in
 #                                      tmux's order), or moves a session in it
@@ -41,8 +42,8 @@
 #                                      for a minute (commits ahead of its base, PR, checks: none, pending, failing
 #                                      or passing), a base that moved, batched in one tt send. By itself: a stopped
 #                                      task gets its failing checks (the orchestrator, the third time in a row), a
-#                                      task blocked over 10 minutes gets its person notified. A task its person
-#                                      typed into (attended) is told once; then only its stops, as facts
+#                                      task blocked over 10 minutes gets its person notified. Its person may
+#                                      type into any task; it's told of all the same
 #   tt orch [session [window]]        goes to the session's next orchestrator window after window
 #   tt orch new [dir [client]]         another orchestrator window in the repo's main checkout, the agent in it
 #   tt switch [--force] [--model <model>] [claude|codex] [pane...]

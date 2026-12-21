@@ -29,22 +29,6 @@ tab=$'\t'
 # read, so an empty field between two tabs would vanish and shift the rest.
 us=$'\037'
 
-# Prompts tt gave an agent that it hasn't submitted yet, a file per pane, a line each (sent_key): tt state tells them
-# from what its person typed.
-sent_dir=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/tt/sent
-
-# sent_key <prompt>: what a prompt is known by: its first line that isn't blank, its spaces squeezed, 80 characters.
-sent_key() { printf '%s\n' "$1" | awk 'NF { $1 = $1; print substr($0, 1, 80); exit }'; }
-
-# sent <pane> <prompt>: notes a prompt tt gives the pane's agent.
-sent() {
-    local key
-    key=$(sent_key "$2")
-    [ -n "$key" ] || return 0
-    mkdir -p "$sent_dir"
-    printf '%s\n' "$key" >>"$sent_dir/${1#%}"
-}
-
 # fields: stdin's tab-separated records with \037 between fields, for read.
 fields() { tr '\t' '\037'; }
 
