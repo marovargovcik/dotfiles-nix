@@ -18,3 +18,13 @@
 - What every machine gets goes in `hosts/common/` and `home/`; what depends on
   one machine's hardware or desk (disk, sleep, screens, battery, touchpad) goes
   in `hosts/<name>/`, its session part in `hosts/<name>/home.nix`.
+
+## Ways of working
+
+- Each change is built on its own branch in a worktree. No pull requests.
+- Done: committed on the branch, and `nix flake check` passes; when `pkgs/tt`
+  changed, `bats pkgs/tt/test` too.
+- Integrating: in the main checkout, rebase the branch onto main, run the
+  checks again, fast-forward main (no merge commits), push main, then archive
+  the worktree (the branch stays).
+- Planning: no tracker; the work is split and planned in the session.
