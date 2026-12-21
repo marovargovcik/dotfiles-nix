@@ -198,3 +198,20 @@ Should the cache be per user?'
     tmux send-keys -t "$pane" C-c
     eventually test ! -s "$XDG_STATE_HOME/tt/supervised"
 }
+
+@test "arguments it doesn't know, --help too, are a usage error, and start nothing" {
+    for args in --help "start app extra" "start --help" "stop"; do
+        # shellcheck disable=SC2086 # split on purpose
+        TMUX_PANE=$sup run "$tt" supervise $args
+        assert_failure 2
+        assert_output "usage: tt supervise [start [session]]"
+    done
+    test ! -e "$XDG_RUNTIME_DIR/tt/supervise/app/pid"
+}
+
+@test "the loop refuses to run in an agent's pane" {
+    TMUX_PANE=$orch run "$tt" supervise
+    assert_failure
+    assert_output "tt: supervise runs in a pane of its own: tt supervise start opens one"
+    test ! -e "$XDG_RUNTIME_DIR/tt/supervise/app/pid"
+}

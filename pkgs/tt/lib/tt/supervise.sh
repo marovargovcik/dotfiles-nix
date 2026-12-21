@@ -280,6 +280,9 @@ supervise() {
     [ -n "${TMUX_PANE:-}" ] || die "supervise runs in a tmux pane"
     IFS=$us read -r sname root < <(tmux display -p -t "$TMUX_PANE" "#{session_name}$us#{@repo}")
     [ -n "$root" ] || die "supervise runs in a project session (tt proj)"
+    # An agent's command would run it in the agent's own pane, for as long as the tool call lasts.
+    [ -z "$(tmux display -p -t "$TMUX_PANE" "#{?$live,#{@agent},}")" ] ||
+        die "supervise runs in a pane of its own: tt supervise start opens one"
     ! pid=$(sv_running "$sname") || die "a supervisor already runs for $sname (pid $pid)"
     mkdir -p "$(sv_dir "$sname")" "${supervised%/*}"
     echo $$ >"$(sv_dir "$sname")/pid"

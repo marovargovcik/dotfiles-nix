@@ -140,9 +140,15 @@ orch)
     ;;
 count) count ;;
 supervise)
-    case ${2:-} in
-    start) supervise_start "${3:-}" ;;
-    *) supervise ;;
+    # Only these: anything else, --help too, would start the loop where it was typed.
+    case $#:${2:-}:${3:-} in
+    1::) supervise ;;
+    2:start:) supervise_start ;;
+    3:start:[!-]*) supervise_start "$3" ;;
+    *)
+        echo "usage: tt supervise [start [session]]" >&2
+        exit 2
+        ;;
     esac
     ;;
 _supervise-tick) supervise_tick ;;
