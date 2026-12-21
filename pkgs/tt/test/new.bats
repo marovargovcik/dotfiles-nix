@@ -50,22 +50,13 @@ teardown() {
     # shellcheck disable=SC2016 # expanded by the stub
     stub codex 'while [ ! -f "$TT_WORKTREES/ready" ]; do sleep 0.1; done
 exec "'"$tmp"'/codex-composer" "$@"'
-    run python3 - "$tt" <<'PYTHON'
-import os, signal, subprocess, sys
-
-with subprocess.Popen(
-    [sys.argv[1], "new", "-p", "fix the login", "feat/login"],
-    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True,
-) as tt:
-    status = tt.wait(timeout=5)
-    # The caller's execution environment reaps its process group on exit.
-    try:
-        os.killpg(tt.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    sys.stdout.buffer.write(tt.stdout.readline())
-    sys.exit(status)
-PYTHON
+    # tt new in a session of its own, which is killed once it returns, as the caller's execution environment reaps
+    # its process group on exit. Its output goes to a file: what's left running would hold run's pipe open.
+    # shellcheck disable=SC2016 # expanded by bash -c
+    run timeout 5 setsid -f -w bash -c 'echo $$ >"$0"; exec "$@" </dev/null >"$0.out" 2>&1' \
+        "$tmp/new.sid" "$tt" new -p 'fix the login' feat/login
+    kill -KILL -- "-$(cat "$tmp/new.sid")" 2>/dev/null || true
+    cat "$tmp/new.sid.out"
     assert_success
     touch "$TT_WORKTREES/ready"
     eventually test -f "$tmp/codex.input"

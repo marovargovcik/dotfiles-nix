@@ -50,7 +50,9 @@ teardown_tt() {
 # start_tmux: a server with a plain session "keep", which tt's own tmux calls then use, its panes running bash
 # without the user's startup files.
 start_tmux() {
-    tmux -f /dev/null new-session -d -s keep -c "$HOME" \; set -g default-command 'bash --norc --noprofile'
+    # Its first window too: the user's shell would set its title from their own startup files.
+    tmux -f /dev/null new-session -d -s keep -c "$HOME" 'bash --norc --noprofile' \; \
+        set -g default-command 'bash --norc --noprofile'
 }
 
 # stop_tmux: no server running, as before tt's first command after a reboot.
@@ -75,12 +77,13 @@ stub() {
 }
 
 # stub_claude: a claude that logs its directory and arguments (a prompt's lines joined) to $tmp/claude.log, then shows
-# what's pasted into it under the name claude, which is what tmux sees the pane run.
+# what's pasted into it under the name claude, which is what tmux sees the pane run. A read loop rather than cat: a
+# multi-call coreutils' cat picks its tool from its name, so it can't run as claude.
 stub_claude() {
     # shellcheck disable=SC2016 # expanded by the stub
     stub claude 'a="$*"
 printf "%s\t%s\n" "$PWD" "${a//$'"'\\n'"'/ }" >>"'"$tmp"'/claude.log"
-exec -a claude cat'
+exec -a claude bash -c "while IFS= read -r line; do printf \"%s\\n\" \"\$line\"; done"'
 }
 
 # stub_codex: codex as stub_claude has claude, logging to $tmp/codex.log without the flags every codex gets; the model
@@ -98,7 +101,7 @@ while [ $# -gt 0 ]; do
 done
 a="${args[*]}"
 printf "%s\t%s\n" "$PWD" "${a//$'"'\\n'"'/ }" >>"'"$tmp"'/codex.log"
-exec -a codex cat'
+exec -a codex bash -c "while IFS= read -r line; do printf \"%s\\n\" \"\$line\"; done"'
 }
 
 # stub_fzf: an fzf that picks nothing, as esc does, so no test waits on one.
@@ -112,24 +115,33 @@ find_rows() { "$tt" _ui-rows find | cut -f1,3-; }
 stub_composer() {
     local agent=$1 prompt=$2
     stub "$agent" "printf '%s\t%s\n' \"\$PWD\" \"\$*\" >>'$tmp/$agent.args'
-exec -a '$agent' python3 '$tmp/composer.py' '$prompt' '$tmp/$agent.input'"
-    cat >"$tmp/composer.py" <<'PYTHON'
-import os, sys, tty
-
-prompt, dest = sys.argv[1:]
-tty.setraw(0)
-os.write(1, b"\x1b[?2004h" + prompt.encode() + b"\r\x1b[2C")
-data = bytearray()
-while not data.endswith(b"\x1b[201~"):
-    data.extend(os.read(0, 1))
-assert data.startswith(b"\x1b[200~")
-body = data[6:-6]
-os.write(1, b"\r\x1b[K" + prompt.split()[0].encode() + b" " + body)
-assert os.read(0, 1) == b"\r"
-with open(dest, "wb") as f:
-    f.write(body)
-os.read(0, 1)
-PYTHON
+exec -a '$agent' bash '$tmp/composer.sh' '$prompt' '$tmp/$agent.input'"
+    cat >"$tmp/composer.sh" <<'BASH'
+prompt=$1 dest=$2
+export LC_ALL=C
+# key: the next byte typed. Not read -n, which turns a typed \r into \n.
+key() {
+    byte=$(dd bs=1 count=1 2>/dev/null && echo .)
+    byte=${byte%.}
+}
+stty raw -echo
+# From the line's start, as a TUI draws its screen whole: a shell's prompt can still be on it, when the command
+# was typed ahead of it.
+printf '\r\e[K\e[?2004h%s\r\e[2C' "$prompt"
+data=
+while [[ $data != *$'\e[201~' ]]; do
+    key
+    data+=$byte
+done
+[[ $data == $'\e[200~'* ]] || exit 1
+body=${data#$'\e[200~'}
+body=${body%$'\e[201~'}
+printf '\r\e[K%s %s' "${prompt%% *}" "$body"
+key
+[[ $byte == $'\r' ]] || exit 1
+printf '%s' "$body" >"$dest"
+key
+BASH
 }
 
 # provider <agent>: the agent new panes start, as tt switch sets it.

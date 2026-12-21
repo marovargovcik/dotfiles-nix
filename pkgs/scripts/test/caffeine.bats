@@ -9,6 +9,7 @@ cup=$'\U000F0176'
 robot=$'\U000F06A9'
 empty_cup=$'\U000F06CA'
 real_setsid=$(command -v setsid)
+real_mkfifo=$(command -v mkfifo)
 
 setup() {
     # shellcheck disable=SC2119 # the usual tools only
@@ -22,9 +23,12 @@ teardown() {
 }
 
 # timer_running <until>: a process named caffeine, as the timer's is, in its own
-# process group, recorded as ending then (0 = never).
+# process group, recorded as ending then (0 = never). Bash waiting on a FIFO, not
+# sleep: a multi-call coreutils' sleep picks its tool from its name.
 timer_running() {
-    "$real_setsid" bash -c 'exec -a caffeine sleep 30' &
+    "$real_mkfifo" "$BATS_TEST_TMPDIR/timer"
+    # shellcheck disable=SC2016 # expanded by bash -c
+    "$real_setsid" bash -c 'exec -a caffeine bash -c "read -rt 30 <>\"\$0\"" "$1"' _ "$BATS_TEST_TMPDIR/timer" &
     caffeine=$!
     echo "$caffeine $1" >"$XDG_RUNTIME_DIR/caffeine"
 }

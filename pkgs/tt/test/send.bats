@@ -94,6 +94,8 @@ teardown() {
 
 @test "read shows the pane without the blank lines after its output" {
     shell=$(tmux new-window -d -P -F '#{pane_id}' -t keep:)
+    # Typed before bash's prompt, the keys would echo above it and the output land after it.
+    eventually shows "$shell" '$ '
     tmux send-keys -t "$shell" 'echo some output' Enter
     eventually shows "$shell" 'some output'
     run --keep-empty-lines "$tt" read "$shell"

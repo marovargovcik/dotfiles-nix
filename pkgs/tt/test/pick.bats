@@ -105,6 +105,8 @@ $(tag keep:0 window_id)|  └─ 0 bash       bash        home  keep:0"
 
 @test "the preview of a pane is what it shows, without the blank lines below" {
     shell=$(tmux new-window -d -P -F '#{pane_id}' -t keep:)
+    # Typed before bash's prompt, the keys would echo above it and the output land after it.
+    eventually shows "$shell" '$ '
     tmux send-keys -t "$shell" 'echo previewed' Enter
     eventually shows "$shell" previewed
     run --keep-empty-lines "$tt" _preview "$shell"
