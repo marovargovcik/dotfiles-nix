@@ -29,8 +29,9 @@ them, and recommend one.
 - **nothing**: a new task, if the work ends in commits.
 
 The hand-off is the user's request in their words, plus what this session found that the work needs; a new task also
-needs the base branch, and the PR to stack on when it isn't the default branch. After handing off, report the pane ID
-and stop; follow it with `tt read <pane>` only when asked.
+needs the base branch, and the PR to stack on when it isn't the default branch. After handing off, a session that isn't
+the orchestrator reports the pane ID and stops, and follows it with `tt read <pane>` only when asked; the orchestrator
+ends its turn (below).
 
 ## Orchestrating
 
@@ -40,9 +41,13 @@ hand-off says an orchestrator started it and that the session runs unattended. A
 to the project's definition of done without stopping for the user, and records review findings, and calls made without
 certainty, where the project says.
 
-It doesn't watch its tasks: `tt supervise`, in a pane of the orch window, sends it what they do (asking, stopped with
-their commits, pull request and checks, a base that moved). It reacts to those messages, and starts the supervisor with
-`tt supervise start` when none runs. It answers asking tasks with `tt send`, after `tt read` when it needs more.
+It doesn't watch its tasks. `tt supervise`, a background service that tt starts by itself when the orchestrator runs
+`tt new`, `tt restore` or `tt send`, sends it what the tasks it started do (asking, stopped with their commits, pull
+request and checks, a base that moved). After dispatching, the orchestrator ends its turn and reacts to those messages;
+it never starts the supervisor, watches it, or polls a task with `tt read`. It answers asking tasks with `tt send`,
+after `tt read` when it needs more. A task its person typed into is attended: the supervisor says so once, and the
+orchestrator leaves it alone and answers nothing for it. The next `tt send` to it hands it back, so the orchestrator
+sends one only when the user says to.
 
 A project's own instructions may fill these slots, in plain terms. Where one is missing, the default applies:
 
