@@ -21,7 +21,8 @@
 # What it keeps, a directory per session in $sv_root: pid (the supervisor running), offset (how far into the log),
 # outbox (what the orchestrators haven't been sent yet, each line after its task's pane), facts.at (when git and gh
 # were last read), and per task, by branch: .facts (pull request and base as last told), .fail (failing checks, how
-# many times in a row), .blocked (since when, the pane, what it asks; then "told").
+# many times in a row), .blocked (since when, the pane, what it asks; then "told"), .stop (since when it stopped, and
+# how, until it settles).
 
 [ -z "${tt_lib_supervise:-}" ] || return 0
 tt_lib_supervise=1
@@ -36,6 +37,9 @@ source "${BASH_SOURCE[0]%/*}/alert.sh"
 sv_root=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/tt/supervise
 sv_blocked_after=${TT_SUPERVISE_BLOCKED:-600}
 sv_facts_every=${TT_SUPERVISE_FACTS:-180}
+# How long a task stays stopped (done, asking) before it counts: an agent stops for a second each time a
+# background subagent finishes.
+sv_settle=${TT_SUPERVISE_SETTLE:-60}
 sv_same_failure=3
 
 # sv_say <text>: a line for the journal.
@@ -174,7 +178,8 @@ sv_events() {
     echo $((offset + size)) >"$dir/offset"
 }
 
-# sv_read: acts on what the log says since the last tick.
+# sv_read: acts on what the log says since the last tick. A task that stops (done, or asking) is noted, not told: an
+# agent whose background work (subagents) finishes stops for a second, then works on. sv_settled tells it.
 sv_read() {
     local t pane branch agent state asked key
     while IFS=$us read -r t pane branch agent state asked; do
@@ -182,17 +187,32 @@ sv_read() {
         key=$dir/$(sv_key "$branch")
         case $state in
         blocked) [ -f "$key.blocked" ] || printf '%s%s%s%s%s\n' "$t" "$us" "$pane" "$us" "$asked" >"$key.blocked" ;;
-        asking)
+        asking | "done")
             rm -f "$key.blocked"
-            sv_out "$pane" "$branch ($pane) asks: $asked"
+            printf '%s%s%s%s%s%s%s%s%s\n' "$t" "$us" "$pane" "$us" "$branch" "$us" "$state" "$us" "$asked" >"$key.stop"
             ;;
-        "done")
-            rm -f "$key.blocked"
-            sv_stopped "$branch" "$pane"
-            ;;
-        *) rm -f "$key.blocked" ;;
+        *) rm -f "$key.blocked" "$key.stop" ;;
         esac
     done < <(sv_events | fields)
+}
+
+# sv_settled: a task stopped $sv_settle seconds ago, and stopped the same way still, is told: what it asks, or its
+# facts (sv_stopped). One that worked again in between never stopped.
+sv_settled() {
+    local f t pane branch state asked now
+    now=$(date +%s)
+    for f in "$dir"/*.stop; do
+        [ -f "$f" ] || continue
+        IFS=$us read -r t pane branch state asked <"$f"
+        [ $((now - t)) -ge "$sv_settle" ] || continue
+        rm -f "$f"
+        [ "$(tmux display -p -t "$pane" "$live_state" 2>/dev/null)" = "$state" ] || continue
+        if [ "$state" = asking ]; then
+            sv_out "$pane" "$branch ($pane) asks: $asked"
+        else
+            sv_stopped "$branch" "$pane"
+        fi
+    done
 }
 
 # sv_blocked: a task blocked for $sv_blocked_after seconds, and still blocked, gets its person notified, once.
@@ -235,7 +255,8 @@ sv_poll() {
             fi
         fi
         echo "$base_at" >"$key.facts.base"
-        case $state in done | asking) ;; *) continue ;; esac
+        # A stop not settled yet (sv_settled) is no stop.
+        case $state in done | asking) [ ! -f "$key.stop" ] || continue ;; *) continue ;; esac
         if ! IFS= read -r prev 2>/dev/null <"$key.facts.pr"; then
             sv_summary >"$key.facts.pr"
             continue
@@ -281,6 +302,7 @@ supervise_tick() {
     dir=$(sv_dir "$sname")
     mkdir -p "$dir"
     sv_read
+    sv_settled
     sv_blocked
     sv_poll
     sv_flush
@@ -328,7 +350,7 @@ supervise_start() {
         return 0
     fi
     for v in PATH HOME TMPDIR TMUX_TMPDIR XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR TT_WORKTREES \
-        TT_SUPERVISE_BLOCKED TT_SUPERVISE_FACTS; do
+        TT_SUPERVISE_BLOCKED TT_SUPERVISE_FACTS TT_SUPERVISE_SETTLE; do
         [ -z "${!v:-}" ] || env+=(-E "$v=${!v}")
     done
     # shellcheck disable=SC2154 # src is the absolute path set by tt.

@@ -15,7 +15,7 @@ setup() {
     agent_in "$orch"
     agent_in "$one" working
     agent_in "$two" working
-    export TT_SUPERVISE_FACTS=0
+    export TT_SUPERVISE_FACTS=0 TT_SUPERVISE_SETTLE=0
     # gh: the pull request in $tmp/pr.json, else none.
     # shellcheck disable=SC2016 # expanded by the stub
     stub gh '[ -f "'"$tmp"'/pr.json" ] || exit 1
@@ -289,4 +289,35 @@ supervising() { kill -0 "$(cat "$XDG_RUNTIME_DIR/tt/supervise/app/pid" 2>/dev/nu
     TMUX_PANE=$orch "$tt" restore two </dev/null 2>/dev/null
     assert_equal "$(tag "$(pane_of "$TT_WORKTREES/app/two")" @orch)" "$orch"
     eventually supervising
+}
+
+@test "a task that stops and works on within the settle period never stopped; one that stays stopped is told" {
+    commit_in one
+    # Each background subagent that finishes: done, then working a second later.
+    to "$one" "done"
+    TT_SUPERVISE_SETTLE=60 tick
+    to "$one" working
+    TT_SUPERVISE_SETTLE=60 tick
+    to "$one" "done"
+    TT_SUPERVISE_SETTLE=60 tick
+    to "$one" working
+    TT_SUPERVISE_SETTLE=60 tick
+    to "$one" "done"
+    TT_SUPERVISE_SETTLE=60 tick
+    sleep 1
+    run tmux capture-pane -p -J -t "$orch"
+    refute_output --partial "one ($one)"
+    TT_SUPERVISE_SETTLE=0 tick
+    eventually shows "$orch" "one ($one) stopped: 1 commit ahead of main, no PR"
+}
+
+@test "a settled stop is told only while the task is still stopped" {
+    to "$one" "done" 'Which way?'
+    TT_SUPERVISE_SETTLE=60 tick
+    # Working again, its event not read yet.
+    tmux set -p -t "$one" @agent_state working
+    TT_SUPERVISE_SETTLE=0 tick
+    sleep 1
+    run tmux capture-pane -p -J -t "$orch"
+    refute_output --partial "Which way?"
 }

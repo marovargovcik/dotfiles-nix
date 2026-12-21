@@ -37,11 +37,11 @@
 #                                      is the one the task reports to; tt up starts it again for each session
 #                                      with tasks; start is the manual way. status: whether it runs, and each
 #                                      task with its state and orchestrator. From the event log and, every few
-#                                      minutes, git and gh, facts only: a task asking, a task stopped (commits
-#                                      ahead of its base, PR, checks: none, pending, failing or passing), a base
-#                                      that moved, batched in one tt send. By itself: a stopped task gets its
-#                                      failing checks (the orchestrator, the third time in a row), a task blocked
-#                                      over 10 minutes gets its person notified
+#                                      minutes, git and gh, facts only: a task asking or stopped, once it has been
+#                                      for a minute (commits ahead of its base, PR, checks: none, pending, failing
+#                                      or passing), a base that moved, batched in one tt send. By itself: a stopped
+#                                      task gets its failing checks (the orchestrator, the third time in a row), a
+#                                      task blocked over 10 minutes gets its person notified
 #   tt orch [session [window]]        goes to the session's next orchestrator window after window
 #   tt orch new [dir [client]]         another orchestrator window in the repo's main checkout, the agent in it
 #   tt switch [--force] [--model <model>] [claude|codex] [pane...]
