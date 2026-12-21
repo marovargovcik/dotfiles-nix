@@ -81,11 +81,24 @@ sent_take() {
     return "$hit"
 }
 
-# prompted <agent> <prompt>: a prompt submitted in $TMUX_PANE. One tt gave it hands the pane back to its
-# orchestrator; any other its person typed, and the pane is theirs (@attended) until tt next gives it one. Each change
-# goes to the event log, for tt supervise to leave an attended pane alone.
+# harness_prompt <origin kind> <prompt>: whether the agent's harness submitted the prompt itself, not a person: Claude
+# Code's notice that a background job finished, or a message from another session. The hook's input names the origin
+# when it carries one; else the prompt's opening words tell.
+harness_prompt() {
+    case $1 in task-notification | peer) return 0 ;; esac
+    case ${2#"${2%%[![:space:]]*}"} in
+    "<task-notification>"* | "Another Claude session sent a message:"*) return 0 ;;
+    esac
+    return 1
+}
+
+# prompted <agent> <prompt> [origin kind]: a prompt submitted in $TMUX_PANE. One tt gave it hands the pane back to its
+# orchestrator; one the harness gave it (harness_prompt) changes nothing; any other its person typed, and the pane is
+# theirs (@attended) until tt next gives it one. Each change goes to the event log, for tt supervise to leave an
+# attended pane alone.
 prompted() {
     local attended
+    ! harness_prompt "${3:-}" "$2" || return 0
     attended=$(tmux display -p -t "$TMUX_PANE" '#{@attended}')
     if sent_take "$TMUX_PANE" "$2"; then
         [ -z "$attended" ] || { tmux set -pu -t "$TMUX_PANE" @attended && log_event "$1" handed; }
@@ -135,7 +148,7 @@ state() {
         change_state "$agent" "$new" "$sid" "$cur" "$cur_state" "$visible" "$said"
         # A prompt submitted (UserPromptSubmit, not PostToolUse): tt's, or its person's.
         [ "$new" != working ] || [ "$(jq -r '.hook_event_name // ""' <<<"$input" 2>/dev/null)" != UserPromptSubmit ] ||
-            prompted "$agent" "$(jq -r '.prompt // ""' <<<"$input")"
+            prompted "$agent" "$(jq -r '.prompt // ""' <<<"$input")" "$(jq -r '.origin.kind? // ""' <<<"$input")"
     fi
 }
 

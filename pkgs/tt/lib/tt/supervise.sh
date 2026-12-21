@@ -18,8 +18,9 @@
 # A task's orchestrator is the one that started it, or last sent it work (@orch on its window, set by dispatched);
 # a session may have several. One supervisor per session still: one reader of its event log.
 #
-# A task its person typed into (@attended, set by tt state) is theirs: the orchestrator is told so once, then nothing
-# of its questions, stops or prompts, until tt gives it work again (tt send).
+# A task its person typed into (@attended, set by tt state) is theirs: the orchestrator is told so once, then of each
+# stop only its facts, nothing of its questions or prompts, and the task is sent nothing, until tt gives it work again
+# (tt send).
 #
 # What it keeps, a directory per session in $sv_root: pid (the supervisor running), offset (how far into the log),
 # outbox (what the orchestrators haven't been sent yet, each line after its task's pane), facts.at (when git and gh
@@ -167,8 +168,9 @@ sv_failing() {
     fi
 }
 
-# sv_stopped <branch> <pane> [asked]: a task stopped: what it asks, if it asks, and its facts go to the orchestrator,
-# once for that stop; or, done, its failing checks to it.
+# sv_stopped <branch> <pane> [asked|-]: a task stopped: what it asks, if it asks, and its facts go to the orchestrator,
+# once for that stop; or, done, its failing checks to it. "-": its person's task (attended): its facts only, whether it
+# asks or fails, and nothing sent to it.
 sv_stopped() {
     local branch=$1 pane=$2 asked=${3:-} path key base ahead head base_at pr pr_state pr_head checks failing
     path=$(tmux display -p -t "$pane" '#{@task_path}' 2>/dev/null) || path=
@@ -176,6 +178,10 @@ sv_stopped() {
     sv_facts "$branch" "$path" "$root"
     key=$dir/$(sv_key "$branch")
     [ "$pr" = '?' ] || sv_summary >"$key.facts.pr"
+    if [ "$asked" = - ]; then
+        sv_out "$pane" "$branch ($pane, its person's) stopped: $(sv_describe)"
+        return
+    fi
     if [ -n "$asked" ]; then
         sv_out "$pane" "$branch ($pane) asks: $asked [$(sv_describe)]"
         return
@@ -232,16 +238,19 @@ sv_read() {
 # sv_settled: a task stopped $sv_settle seconds ago, and stopped the same way still, is told: what it asks, or its
 # facts (sv_stopped). One that worked again in between never stopped.
 sv_settled() {
-    local f t pane branch state asked now
+    local f t pane branch state asked now attended
     now=$(date +%s)
     for f in "$dir"/*.stop; do
         [ -f "$f" ] || continue
         IFS=$us read -r t pane branch state asked <"$f"
         [ $((now - t)) -ge "$sv_settle" ] || continue
         rm -f "$f"
-        # Its person's now (attended): theirs to answer.
-        [ "$(tmux display -p -t "$pane" "$live_state:#{@attended}" 2>/dev/null)" = "$state:" ] || continue
-        if [ "$state" = asking ]; then
+        [ "$(tmux display -p -t "$pane" "$live_state" 2>/dev/null)" = "$state" ] || continue
+        attended=$(tmux display -p -t "$pane" '#{@attended}' 2>/dev/null) || attended=
+        # Its person's (attended): theirs to answer; its orchestrator only learns where it stands.
+        if [ -n "$attended" ]; then
+            sv_stopped "$branch" "$pane" -
+        elif [ "$state" = asking ]; then
             sv_stopped "$branch" "$pane" "${asked:-(no question)}"
         else
             sv_stopped "$branch" "$pane"

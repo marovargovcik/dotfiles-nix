@@ -41,7 +41,8 @@
 #                                      for a minute (commits ahead of its base, PR, checks: none, pending, failing
 #                                      or passing), a base that moved, batched in one tt send. By itself: a stopped
 #                                      task gets its failing checks (the orchestrator, the third time in a row), a
-#                                      task blocked over 10 minutes gets its person notified
+#                                      task blocked over 10 minutes gets its person notified. A task its person
+#                                      typed into (attended) is told once; then only its stops, as facts
 #   tt orch [session [window]]        goes to the session's next orchestrator window after window
 #   tt orch new [dir [client]]         another orchestrator window in the repo's main checkout, the agent in it
 #   tt switch [--force] [--model <model>] [claude|codex] [pane...]

@@ -45,9 +45,10 @@ It doesn't watch its tasks. `tt supervise`, a background service that tt starts 
 `tt new`, `tt restore` or `tt send`, sends it what the tasks it started do (asking, stopped with their commits, pull
 request and checks, a base that moved). After dispatching, the orchestrator ends its turn and reacts to those messages;
 it never starts the supervisor, watches it, or polls a task with `tt read`. It answers asking tasks with `tt send`,
-after `tt read` when it needs more. A task its person typed into is attended: the supervisor says so once, and the
-orchestrator leaves it alone and answers nothing for it. The next `tt send` to it hands it back, so the orchestrator
-sends one only when the user says to.
+after `tt read` when it needs more. A task its person typed into is attended: the supervisor says so once, then
+reports only its stops, as facts. The orchestrator leaves it alone and answers nothing for it, and tells the user "tt
+reports you took over <pane>" (tt's word, not a claim the user typed) and which planned pieces now wait on that task.
+The next `tt send` to it hands it back, so the orchestrator sends one only when the user says to.
 
 A project's own instructions may fill these slots, in plain terms. Where one is missing, the default applies:
 

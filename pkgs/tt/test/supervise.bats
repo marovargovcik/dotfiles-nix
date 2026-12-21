@@ -388,7 +388,7 @@ submitted() {
     tick
     run "$tt" supervise status app
     assert_line "one ($one) asking, its person's (attended) → $orch"
-    sleep 1
+    eventually shows "$orch" "one ($one, its person's) stopped: 0 commits ahead of main, no PR"
     run tmux capture-pane -p -J -t "$orch"
     refute_output --partial "Should I go ahead"
     # Work from the orchestrator, delivered while it works (queued) and submitted later, hands it back.
@@ -401,6 +401,43 @@ Then stop."
     to "$one" "done" 'Merge it?'
     tick
     eventually shows "$orch" "one ($one) asks: Merge it?"
+}
+
+@test "an attended task's stop is told once, as facts: its failing checks go to nobody, and nothing to it" {
+    submitted "$one" "I'll take it from here"
+    commit_in one
+    commit_in one
+    commit_in one
+    pr one "$failing"
+    to "$one" "done"
+    tick
+    eventually shows "$orch" "one ($one, its person's) stopped: 3 commits ahead of main, draft PR #7, checks: failing"
+    tick
+    pr one '[{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}]'
+    tick
+    sleep 1
+    run tmux capture-pane -p -J -t "$orch"
+    assert_equal "$(grep -c "one ($one" <<<"$output")" 2
+    run tmux capture-pane -p -J -t "$one"
+    refute_output --partial "Checks fail"
+}
+
+@test "prompts the harness gives (a background job's notice, another session's message) aren't its person's" {
+    submitted "$one" "<task-notification>
+<task-id>b1</task-id><status>completed</status>
+</task-notification>"
+    submitted "$one" "Another Claude session sent a message: the API is merged"
+    jq -nc --arg s "claude-${one#%}" \
+        '{session_id: $s, hook_event_name: "UserPromptSubmit", prompt: "ping", origin: {kind: "peer"}}' |
+        TMUX_PANE=$one "$tt" state working
+    assert_equal "$(tag "$one" @attended)" ""
+    # Nor do they hand back a pane its person has.
+    submitted "$one" "something I typed"
+    submitted "$one" "<task-notification>done</task-notification>"
+    assert_equal "$(tag "$one" @attended)" 1
+    run cut -f5 "$XDG_RUNTIME_DIR/tt/events/app.log"
+    assert_equal "$(grep -c attended <<<"$output")" 1
+    refute_output --partial handed
 }
 
 @test "prompts tt gives, on its command line or pasted, aren't its person's" {
