@@ -5,7 +5,7 @@
 # The states: working; blocked, on a prompt of the agent's (a permission, a question); asking, done on a turn that
 # ends in a question ("here's the ticket, should I go ahead?"), which waits on its person as much as blocked does but
 # in no prompt the agent knows of; done. An agent out of sight that turns blocked, asking or done says so in a
-# desktop notification (alert.sh).
+# desktop notification (alert.sh). Each change also goes to its session's event log (events.sh), for tt supervise.
 
 [ -z "${tt_lib_state:-}" ] || return 0
 tt_lib_state=1
@@ -18,6 +18,8 @@ source "${BASH_SOURCE[0]%/*}/pick.sh"
 source "${BASH_SOURCE[0]%/*}/alert.sh"
 # shellcheck source=pr.sh
 source "${BASH_SOURCE[0]%/*}/pr.sh"
+# shellcheck source=events.sh
+source "${BASH_SOURCE[0]%/*}/events.sh"
 
 # start_state <agent> <session> <transcript> <source> <pane's session>: a fresh start claims the pane only when no
 # agent holds it, or it holds the terminal itself (tags a killed agent left behind): claude -p run from inside the
@@ -45,6 +47,7 @@ change_state() {
     clear)
         tmux set -u "${p[@]}" @agent_session \; set -u "${p[@]}" @agent_state \; set -u "${p[@]}" @agent_seen \; \
             set -u "${p[@]}" @agent_since
+        [ -z "$cur_state" ] || log_event "$agent" clear
         ;;
     working | done | asking | blocked)
         [ "$new" = "$cur_state" ] && return 0
@@ -53,6 +56,11 @@ change_state() {
         tmux set "${p[@]}" @agent "$agent" \; set "${p[@]}" @agent_state "$new" \; \
             set "${p[@]}" @agent_since "$(date +%s)" \; "${seen[@]}"
         save
+        case $new in
+        asking) log_event "$agent" "$new" "$(plain_line last <<<"$said")" ;;
+        blocked) log_event "$agent" "$new" "$said" ;;
+        *) log_event "$agent" "$new" ;;
+        esac
         [ "$new" = working ] || [ "$visible" = 1 ] || alert "$new" "$said"
         ;;
     *) die "state is start, working, done, asking, blocked or clear" ;;

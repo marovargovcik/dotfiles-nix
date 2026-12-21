@@ -40,7 +40,9 @@
 #                                      agent hook: tags $TMUX_PANE with the agent's state (hook JSON on stdin),
 #                                      and records it in $XDG_RUNTIME_DIR/agents/<pid>, in tmux or not; an
 #                                      agent out of sight that turns blocked, asking or done sends a desktop
-#                                      notification (notify-send), which goes to its pane when clicked
+#                                      notification (notify-send), which goes to its pane when clicked. Each
+#                                      change goes to the session's event log, $XDG_RUNTIME_DIR/tt/events,
+#                                      for tt supervise
 #
 # Claude Code's hooks for state (in ~/.claude/settings.json, see the README):
 #   start    SessionStart
@@ -143,7 +145,7 @@ _ui-archive) ui_archive "${@:2}" ;;
 _ui-restore) ui_restore "$2" ;;
 _ui-key) ui_key "${@:2}" ;;
 *)
-    sed -n '5,43s/^# \{0,1\}//p' "$0" >&2
+    sed -n '5,45s/^# \{0,1\}//p' "$0" >&2
     exit 2
     ;;
 esac

@@ -236,3 +236,29 @@ hook() { TMUX_PANE=$pane "$tt" state "$1" ${3:+"$3"} <<<"$2"; }
     run "$tt" count
     assert_output ""
 }
+
+# events: the session's event log, without the time.
+events() { cut -f2- "$XDG_RUNTIME_DIR/tt/events/app.log"; }
+
+@test "each change goes to the session's event log: time, pane, task, agent, state, and what it asks" {
+    hook start '{"session_id": "s1", "source": "startup"}'
+    hook working '{"session_id": "s1"}'
+    hook working '{"session_id": "s1"}'
+    hook blocked '{"session_id": "s1", "tool_name": "Bash"}'
+    hook "done" '{"session_id": "s1", "last_assistant_message": "Found it.\n\nShould I fix the login?"}'
+    hook "done" '{"session_id": "s1", "last_assistant_message": "Fixed."}'
+    hook clear '{"session_id": "s1"}'
+    run events
+    assert_output "$(printf "%s\ttask\tclaude\t%s\t%s\n" "$pane" working "" "$pane" blocked "wants to use Bash" \
+        "$pane" asking "Should I fix the login?" "$pane" "done" "" "$pane" clear "")"
+    run awk -F'\t' '$1 !~ /^[0-9]+$/' "$XDG_RUNTIME_DIR/tt/events/app.log"
+    assert_output ""
+}
+
+@test "a pane outside a task logs no branch" {
+    pane=$(tmux display -p -t app:0 '#{pane_id}')
+    agent_in "$pane"
+    hook working '{"session_id": "claude-'"${pane#%}"'"}'
+    run events
+    assert_output "$(printf '%s\t\tclaude\tworking\t' "$pane")"
+}
