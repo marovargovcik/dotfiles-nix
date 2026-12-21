@@ -30,6 +30,9 @@ setup_tt() {
     stub_claude
     stub_codex
     stub gh 'exit 1'
+    # Never a real user unit: tt supervise start would run one outside the test.
+    stub systemd-run 'exit 1'
+    stub systemctl 'exit 3'
     # Notifications go to $tmp/notified, a line each, their arguments between |, each with id 42; a click's window
     # focus to $tmp/swaymsg.log, sway's one window being the process in $tmp/sway.pid. Never the real ones: a run
     # would leave notifications on the screen.

@@ -8,6 +8,7 @@ tt_lib_send=1
 source "${BASH_SOURCE[0]%/*}/mux.sh"
 # shellcheck source=agent.sh
 source "${BASH_SOURCE[0]%/*}/agent.sh"
+# dispatched is supervise.sh's, which sources this file: bin/tt sources both.
 
 # send <pane> <hand-off>: prompts the pane's agent, or starts the active provider's on it at a shell's prompt;
 # refuses a pane waiting on its person in a prompt (blocked), or running anything else. One that asks a question in
@@ -23,6 +24,7 @@ send() {
         is_shell "$cmd" || die "$pane is running $cmd, not a shell; nothing sent"
         mux_run "$pane" "$(agent_cmd "$cwd" new '')"
         mux_handoff "$pane" "$(provider)" "$handoff"
+        dispatched "$pane"
         echo "$pane: started $(provider)"
         return
     fi
@@ -30,10 +32,12 @@ send() {
     blocked) die "$pane is waiting on you; nothing sent" ;;
     working)
         mux_send "$pane" "$handoff"
+        dispatched "$pane"
         echo "$pane: queued (it's working)"
         ;;
     *)
         mux_send "$pane" "$handoff"
+        dispatched "$pane"
         echo "$pane: sent"
         ;;
     esac

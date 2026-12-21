@@ -15,16 +15,21 @@ setup() {
     agent_in "$orch"
     agent_in "$one" working
     agent_in "$two" working
-    # The supervisor's pane, under the orchestrator's; each test runs its ticks by hand.
-    sup=$(tmux split-window -d -P -F '#{pane_id}' -t app:0)
     export TT_SUPERVISE_FACTS=0
     # gh: the pull request in $tmp/pr.json, else none.
     # shellcheck disable=SC2016 # expanded by the stub
     stub gh '[ -f "'"$tmp"'/pr.json" ] || exit 1
 jq -r "$(for a; do [ "$p" = --jq ] && echo "$a"; p=$a; done)" "'"$tmp"'/pr.json"'
+    # systemd-run: the unit's name and command to $tmp/units, the command run in the background, as the service.
+    # shellcheck disable=SC2016 # expanded by the stub
+    stub systemd-run 'echo "$*" >>"'"$tmp"'/units"
+while [[ $1 == -* ]]; do [ "$1" != -E ] || shift; shift; done
+setsid -f "$@" >>"'"$tmp"'/journal" 2>&1 </dev/null'
 }
 
 teardown() {
+    local pid
+    pid=$(cat "$XDG_RUNTIME_DIR/tt/supervise/app/pid" 2>/dev/null) && kill "$pid" 2>/dev/null || true
     teardown_tt
 }
 
@@ -37,8 +42,8 @@ to() {
 # notified <n>: whether there were n notifications.
 notified() { [ "$(wc -l <"$tmp/notified")" -eq "$1" ]; }
 
-# tick: one pass of the supervisor.
-tick() { TMUX_PANE=$sup "$tt" _supervise-tick >/dev/null; }
+# tick: one pass of the supervisor; each test runs its ticks by hand.
+tick() { "$tt" _supervise-tick app >/dev/null; }
 
 # commit_in <task>: a commit on the task's branch.
 commit_in() { git -C "$TT_WORKTREES/app/$1" commit -q --allow-empty -m work; }
@@ -83,12 +88,15 @@ Should the cache be per user?'
     to "$two" "done" 'Which name?'
     tick
     eventually shows "$orch" "two ($two) asks: Which name?"
+    sleep 1
     run tmux capture-pane -p -J -t "$orch"
     assert_output --partial "one ($one) stopped"
     refute_output --partial "Should I?"
+    # Nothing more: the next tick sends nothing.
+    before=$output
     tick
     sleep 1
-    assert_equal "$(tmux capture-pane -p -J -t "$orch" | grep -c "asks: Which name?")" 1
+    assert_equal "$(tmux capture-pane -p -J -t "$orch")" "$before"
 }
 
 @test "a task stopped with a failing check gets it; the third time running, the orchestrator is told" {
@@ -176,42 +184,109 @@ Should the cache be per user?'
     tick
     eventually shows "$orch" "one ($one) asks: Which?"
 }
-
-@test "start opens it in a pane of the orch window once; tt up starts it again" {
-    run "$tt" supervise start app
-    assert_success
-    pane=$output
-    assert_equal "$(tag "$pane" window_id)" "$(tag "$orch" window_id)"
-    eventually shows "$pane" "supervising app"
-    run "$tt" supervise start app
-    assert_output "a supervisor runs for app already"
-    grep -qxF "$tmp/app" "$XDG_STATE_HOME/tt/supervised"
-    tmux kill-pane -t "$pane"
-    eventually test -z "$(tmux list-panes -a -F '#{pane_id}' | grep -xF "$pane")"
-    "$tt" up
-    eventually test "$(tmux list-panes -t "$(tag "$orch" window_id)" | wc -l)" -eq 3
-}
-
-@test "ctrl-c stops it for good" {
-    pane=$("$tt" supervise start app)
-    eventually shows "$pane" "supervising app"
-    tmux send-keys -t "$pane" C-c
-    eventually test ! -s "$XDG_STATE_HOME/tt/supervised"
-}
-
 @test "arguments it doesn't know, --help too, are a usage error, and start nothing" {
-    for args in --help "start app extra" "start --help" "stop"; do
+    for args in "" --help "start app extra" "start --help" "status --help" stop; do
         # shellcheck disable=SC2086 # split on purpose
-        TMUX_PANE=$sup run "$tt" supervise $args
+        run "$tt" supervise $args
         assert_failure 2
-        assert_output "usage: tt supervise [start [session]]"
+        assert_output "usage: tt supervise <start|status> [session]"
     done
-    test ! -e "$XDG_RUNTIME_DIR/tt/supervise/app/pid"
+    test ! -e "$tmp/units"
 }
 
-@test "the loop refuses to run in an agent's pane" {
-    TMUX_PANE=$orch run "$tt" supervise
+# not <command...>: whether the command fails.
+not() { ! "$@"; }
+
+# supervising: whether the session's supervisor runs.
+supervising() { kill -0 "$(cat "$XDG_RUNTIME_DIR/tt/supervise/app/pid" 2>/dev/null)" 2>/dev/null; }
+
+@test "start runs it as a service with no pane, once; status says so, and what each task reports to" {
+    panes=$(tmux list-panes -a | wc -l)
+    run "$tt" supervise start app
+    assert_output "started tt-supervise-app"
+    assert_equal "$(cat "$tmp/units")" "$(grep -o -- '--user --quiet --collect --unit=tt-supervise-app --slice=tt.slice' "$tmp/units")$(grep -o ' -E .*' "$tmp/units")"
+    grep -qF -- " _supervise app" "$tmp/units"
+    eventually supervising
+    eventually grep -qxF "supervising app" "$tmp/journal"
+    assert_equal "$(tmux list-panes -a | wc -l)" "$panes"
+    run "$tt" supervise start app
+    assert_output "tt-supervise-app runs already"
+    assert_equal "$(wc -l <"$tmp/units")" 1
+    run "$tt" supervise status app
+    assert_success
+    assert_line --index 0 --partial "tt-supervise-app: running (pid "
+    assert_line --index 0 --partial "journalctl --user -u tt-supervise-app"
+    assert_line "one ($one) working → $orch"
+    assert_line "two ($two) working → $orch"
+}
+
+@test "status without one says how to start it, and fails" {
+    run "$tt" supervise status app
     assert_failure
-    assert_output "tt: supervise runs in a pane of its own: tt supervise start opens one"
-    test ! -e "$XDG_RUNTIME_DIR/tt/supervise/app/pid"
+    assert_line --index 0 "tt-supervise-app: not running; tt supervise start starts it"
+}
+
+@test "it ends with its session" {
+    "$tt" supervise start app
+    eventually supervising
+    tmux kill-session -t app
+    eventually not supervising
+}
+
+@test "tt up starts it again for a session with tasks" {
+    "$tt" up
+    eventually supervising
+    grep -qF "unit=tt-supervise-app" "$tmp/units"
+}
+
+@test "an orchestrator's tt new, restore or send starts it, quietly when it runs; others' don't" {
+    "$tt" send "$one" "more" >/dev/null
+    TMUX_PANE=$one "$tt" send "$two" "more" >/dev/null
+    test ! -e "$tmp/units"
+    TMUX_PANE=$orch run --separate-stderr "$tt" send "$one" "more"
+    assert_output "$one: queued (it's working)"
+    assert_equal "$stderr" "tt: started tt-supervise-app"
+    eventually supervising
+    TMUX_PANE=$orch run --separate-stderr "$tt" new three </dev/null
+    assert_success
+    assert_equal "$stderr" ""
+    assert_equal "$(wc -l <"$tmp/units")" 1
+}
+
+@test "a task reports to the orchestrator that started it, of several; one gone, to the first" {
+    orch2=$("$tt" orch new "$tmp/app" </dev/null)
+    agent_in "$orch2"
+    cd "$tmp/app"
+    TMUX_PANE=$orch2 "$tt" new three </dev/null
+    three=$(pane_of "$TT_WORKTREES/app/three")
+    agent_in "$three" working
+    assert_equal "$(tag "$three" @orch)" "$orch2"
+    to "$three" "done" 'Which one?'
+    to "$one" "done" 'And this?'
+    tick
+    eventually shows "$orch2" "three ($three) asks: Which one?"
+    eventually shows "$orch" "one ($one) asks: And this?"
+    run tmux capture-pane -p -J -t "$orch"
+    refute_output --partial "Which one?"
+    tmux kill-pane -t "$orch2"
+    to "$three" working
+    to "$three" "done" 'Still?'
+    tick
+    eventually shows "$orch" "three ($three) asks: Still?"
+}
+
+@test "sending a task work from another orchestrator moves its reports there" {
+    orch2=$("$tt" orch new "$tmp/app" </dev/null)
+    agent_in "$orch2"
+    TMUX_PANE=$orch2 "$tt" send "$one" "take this" >/dev/null
+    to "$one" "done" 'Done how?'
+    tick
+    eventually shows "$orch2" "one ($one) asks: Done how?"
+}
+
+@test "a task an orchestrator restores reports to it" {
+    "$tt" archive "$(window_of "$TT_WORKTREES/app/two")" 2>/dev/null
+    TMUX_PANE=$orch "$tt" restore two </dev/null 2>/dev/null
+    assert_equal "$(tag "$(pane_of "$TT_WORKTREES/app/two")" @orch)" "$orch"
+    eventually supervising
 }

@@ -8,6 +8,7 @@ tt_lib_project=1
 source "${BASH_SOURCE[0]%/*}/mux.sh"
 # shellcheck source=agent.sh
 source "${BASH_SOURCE[0]%/*}/agent.sh"
+# dispatched is supervise.sh's, which sources this file: bin/tt sources both.
 
 # repo_root <path>: the main checkout of the repo a path is in.
 repo_root() {
@@ -106,6 +107,7 @@ new() {
     agent=$(provider)
     pane=$(open_task "$root" "$path" "$(resume_cmd "$agent" '' '')")
     [ -z "$prompt" ] || mux_handoff "$pane" "$agent" "$prompt"
+    dispatched "$pane"
     mux_focus_new "$pane"
     echo "$pane"
 }

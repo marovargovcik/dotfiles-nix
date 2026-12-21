@@ -1,22 +1,27 @@
 # shellcheck shell=bash
-# tt supervise: a loop in its own pane of an orchestrator window that tells the orchestrator what its session's tasks
-# do, so the orchestrator never has to watch. It reads the session's event log (events.sh) from where it left off,
-# and every few minutes git (commits ahead of the task's base) and gh (the branch's pull request, draft, checks). It
-# reports facts and judges nothing: a task that stopped is "stopped", with its facts, never "done".
+# tt supervise: a background service per project session, a systemd user unit (tt-supervise-<session>) with no pane
+# of its own, that tells the session's orchestrators what their tasks do, so they never have to watch. tt new,
+# restore and send start it when an orchestrator runs them, and tt up after a reboot. It reads the session's event
+# log (events.sh) from where it left off, and every few minutes git (commits ahead of the task's base) and gh (the
+# branch's pull request, draft, checks). It reports facts and judges nothing: a task that stopped is "stopped", with
+# its facts, never "done". What it does goes to the journal.
 #
 # What holds in every repo it does by itself:
 #   a task stopped with a failing check (on what it pushed): the task gets the failing checks, up to the third time
 #     the same ones fail; then the orchestrator is told instead
 #   a task blocked on a prompt (a permission) for $sv_blocked_after seconds: its person gets a notification, as tt state
 #     sends; the orchestrator is told too
-# The rest goes to the orchestrator, everything since the last time in one tt send (queued while it works): a task
-# asking, a task stopped (commits ahead, pull request, checks), checks or a pull request changing while a task is
-# stopped, a task's base moving. A pull request without checks is "checks: none", neither passing nor failing.
+# The rest goes to the task's orchestrator, everything since the last time in one tt send (queued while it works): a
+# task asking, a task stopped (commits ahead, pull request, checks), checks or a pull request changing while a task
+# is stopped, a task's base moving. A pull request without checks is "checks: none", neither passing nor failing.
+#
+# A task's orchestrator is the one that started it, or last sent it work (@orch on its window, set by dispatched);
+# a session may have several. One supervisor per session still: one reader of its event log.
 #
 # What it keeps, a directory per session in $sv_root: pid (the supervisor running), offset (how far into the log),
-# outbox (what the orchestrator hasn't been sent yet), facts.at (when git and gh were last read), and per task, by
-# branch: .facts (pull request and base as last told), .fail (failing checks, how many times in a row), .blocked
-# (since when, the pane, what it asks; then "told").
+# outbox (what the orchestrators haven't been sent yet, each line after its task's pane), facts.at (when git and gh
+# were last read), and per task, by branch: .facts (pull request and base as last told), .fail (failing checks, how
+# many times in a row), .blocked (since when, the pane, what it asks; then "told").
 
 [ -z "${tt_lib_supervise:-}" ] || return 0
 tt_lib_supervise=1
@@ -27,18 +32,14 @@ source "${BASH_SOURCE[0]%/*}/events.sh"
 source "${BASH_SOURCE[0]%/*}/send.sh"
 # shellcheck source=alert.sh
 source "${BASH_SOURCE[0]%/*}/alert.sh"
-# shellcheck source=orch.sh
-source "${BASH_SOURCE[0]%/*}/orch.sh"
 
-# The repos whose sessions have a supervisor, a main checkout per line: tt up starts theirs again.
-supervised=${XDG_STATE_HOME:-$HOME/.local/state}/tt/supervised
 sv_root=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/tt/supervise
 sv_blocked_after=${TT_SUPERVISE_BLOCKED:-600}
 sv_facts_every=${TT_SUPERVISE_FACTS:-180}
 sv_same_failure=3
 
-# sv_say <text>: a line in the supervisor's own pane, with the time, for its person to read back.
-sv_say() { printf '%s %s\n' "$(date +%H:%M)" "$1"; }
+# sv_say <text>: a line for the journal.
+sv_say() { printf '%s\n' "$1"; }
 
 # sv_dir <session name>: what the session's supervisor keeps.
 sv_dir() { printf '%s/%s\n' "$sv_root" "${1//\//_}"; }
@@ -53,18 +54,20 @@ sv_running() {
     kill -0 "$pid" 2>/dev/null && echo "$pid"
 }
 
-# sv_out <line>: a line for the orchestrator, sent with the rest at the end of the tick.
+# sv_out <task pane> <line>: a line for the task's orchestrator, sent with the rest at the end of the tick.
 sv_out() {
-    printf '%s\n' "$1" >>"$dir/outbox"
-    sv_say "→ orch: $1"
+    printf '%s\t%s\n' "$1" "$2" >>"$dir/outbox"
+    sv_say "→ orch: $2"
 }
 
-# sv_orch: the orchestrator's pane: the agent pane in the supervisor's own window, else in the session's first
-# orchestrator window with one.
+# sv_orch <task pane>: the orchestrator the task reports to: its @orch while that's an agent in an orchestrator window
+# of the session ($s), else the session's first orchestrator agent.
 sv_orch() {
-    tmux list-panes -s -t "$TMUX_PANE" -F "$(formats '#{window_id}' '#{pane_id}' '#{@role}' "#{?$live,#{@agent},}")" |
-        awk -F'\t' -v w="$(tmux display -p -t "$TMUX_PANE" '#{window_id}')" -v me="$TMUX_PANE" '
-            $2 != me && $3 == "orchestrator" && $4 != "" { if ($1 == w) { print $2; found = 1; exit } if (!any) any = $2 }
+    local want
+    want=$(tmux display -p -t "$1" '#{@orch}' 2>/dev/null) || want=
+    tmux list-panes -s -t "$s" -F "$(formats '#{pane_id}' '#{@role}' "#{?$live,#{@agent},}")" |
+        awk -F'\t' -v want="$want" '$2 == "orchestrator" && $3 != "" {
+            if ($1 == want) { print $1; found = 1; exit } if (!any) any = $1 }
             END { if (!found && any) print any }'
 }
 
@@ -128,12 +131,12 @@ sv_failing() {
     IFS=$us read -r prev n 2>/dev/null <"$f" && [ "$prev" = "$failing" ] && n=$((n + 1)) || n=1
     printf '%s%s%s\n' "$failing" "$us" "$n" >"$f"
     if [ "$n" -ge "$sv_same_failure" ]; then
-        sv_out "$branch ($pane) stopped $n times on the same failure: $failing"
+        sv_out "$pane" "$branch ($pane) stopped $n times on the same failure: $failing"
     elif (send "$pane" "Checks fail on PR #$pr: $failing. gh pr checks and gh run view --log-failed show why." \
         >/dev/null); then
         sv_say "→ $branch: failing checks of PR #$pr"
     else
-        sv_out "$branch ($pane) stopped with failing checks, and couldn't be sent them: $failing"
+        sv_out "$pane" "$branch ($pane) stopped with failing checks, and couldn't be sent them: $failing"
     fi
 }
 
@@ -150,7 +153,7 @@ sv_stopped() {
         return
     fi
     rm -f "$key.fail"
-    sv_out "$branch ($pane) stopped: $(sv_describe)"
+    sv_out "$pane" "$branch ($pane) stopped: $(sv_describe)"
 }
 
 # sv_events: the log's lines since the offset, each pane's last only (what it did before that is past), in order.
@@ -181,7 +184,7 @@ sv_read() {
         blocked) [ -f "$key.blocked" ] || printf '%s%s%s%s%s\n' "$t" "$us" "$pane" "$us" "$asked" >"$key.blocked" ;;
         asking)
             rm -f "$key.blocked"
-            sv_out "$branch ($pane) asks: $asked"
+            sv_out "$pane" "$branch ($pane) asks: $asked"
             ;;
         "done")
             rm -f "$key.blocked"
@@ -207,7 +210,7 @@ sv_blocked() {
         branch=$(tmux display -p -t "$pane" '#{@task}')
         TMUX_PANE=$pane alert blocked "$asked"
         printf '%s%s%s%s%s%stold\n' "$t" "$us" "$pane" "$us" "$asked" "$us" >"$f"
-        sv_out "$branch ($pane) has been blocked $(((now - t) / 60)) min on a prompt only its person can answer ($asked); they were notified"
+        sv_out "$pane" "$branch ($pane) has been blocked $(((now - t) / 60)) min on a prompt only its person can answer ($asked); they were notified"
     done
 }
 
@@ -227,13 +230,13 @@ sv_poll() {
         key=$dir/$(sv_key "$branch")
         sv_facts "$branch" "$path" "$root"
         if read -r prev 2>/dev/null <"$key.facts.base" && [ "$prev" != "$base_at" ]; then
-            if [ "$base_at" = gone ]; then sv_out "$branch ($pane): its base $base is gone"; else
-                sv_out "$branch ($pane): its base $base moved to ${base_at:0:7}"
+            if [ "$base_at" = gone ]; then sv_out "$pane" "$branch ($pane): its base $base is gone"; else
+                sv_out "$pane" "$branch ($pane): its base $base moved to ${base_at:0:7}"
             fi
         fi
         echo "$base_at" >"$key.facts.base"
         case $state in done | asking) ;; *) continue ;; esac
-        if ! read -r prev 2>/dev/null <"$key.facts.pr"; then
+        if ! IFS= read -r prev 2>/dev/null <"$key.facts.pr"; then
             sv_summary >"$key.facts.pr"
             continue
         fi
@@ -243,28 +246,38 @@ sv_poll() {
             sv_failing "$branch" "$pane"
         else
             [ "$checks" = failing ] || rm -f "$key.fail"
-            sv_out "$branch ($pane) is $state: $(sv_describe)"
+            sv_out "$pane" "$branch ($pane) is $state: $(sv_describe)"
         fi
-    done < <(tmux list-panes -s -t "$TMUX_PANE" -F "$(formats '#{pane_id}' '#{@task}' '#{@task_path}' "$live_state")" |
+    done < <(tmux list-panes -s -t "$s" -F "$(formats "#{pane_id}" "#{@task}" "#{@task_path}" "$live_state")" |
         fields)
 }
 
-# sv_flush: what's in the outbox goes to the orchestrator in one tt send; kept for the next tick when there's no
-# orchestrator to take it (none running, or blocked on a prompt).
+# sv_flush: what's in the outbox goes to each task's orchestrator (sv_orch), all of its lines in one tt send; kept for
+# the next tick when there's no orchestrator to take them (none running, or blocked on a prompt).
 sv_flush() {
-    local orch
+    local task line orch keep=''
+    local -A to=() raw=()
     [ -s "$dir/outbox" ] || return 0
-    orch=$(sv_orch)
-    [ -n "$orch" ] || return 0
-    [ "$(tmux display -p -t "$orch" '#{@agent_state}')" != blocked ] || return 0
-    (send "$orch" "tt supervise:
-$(sed 's/^/- /' "$dir/outbox")" >/dev/null) && : >"$dir/outbox"
+    while IFS=$us read -r task line; do
+        orch=$(sv_orch "$task")
+        if [ -z "$orch" ] || [ "$(tmux display -p -t "$orch" '#{@agent_state}')" = blocked ]; then
+            keep+=$task$tab$line$'\n'
+            continue
+        fi
+        to[$orch]+="- $line"$'\n'
+        raw[$orch]+=$task$tab$line$'\n'
+    done < <(fields <"$dir/outbox")
+    for orch in "${!to[@]}"; do
+        (send "$orch" "tt supervise:
+${to[$orch]%$'\n'}" >/dev/null) || keep+=${raw[$orch]}
+    done
+    printf '%s' "$keep" >"$dir/outbox"
 }
 
-# supervise_tick: one pass, for the session of $TMUX_PANE.
+# supervise_tick <session name>: one pass for the session; fails when the session is gone.
 supervise_tick() {
-    local sname root dir
-    IFS=$us read -r sname root < <(tmux display -p -t "$TMUX_PANE" "#{session_name}$us#{@repo}")
+    local s sname=$1 root dir
+    IFS=$us read -r s root < <(tmux display -p -t "=$sname:" "#{session_id}$us#{@repo}" 2>/dev/null) || return 1
     dir=$(sv_dir "$sname")
     mkdir -p "$dir"
     sv_read
@@ -273,52 +286,96 @@ supervise_tick() {
     sv_flush
 }
 
-# supervise: the loop, in $TMUX_PANE, a tick every two seconds. One per session. Its repo is noted for tt up to start
-# it again; ctrl-c stops it for good.
+# supervise <session name>: the loop, a tick every two seconds, one per session; what it does goes to its stdout,
+# the journal. It ends with its session.
 supervise() {
-    local sname root pid
-    [ -n "${TMUX_PANE:-}" ] || die "supervise runs in a tmux pane"
-    IFS=$us read -r sname root < <(tmux display -p -t "$TMUX_PANE" "#{session_name}$us#{@repo}")
-    [ -n "$root" ] || die "supervise runs in a project session (tt proj)"
-    # An agent's command would run it in the agent's own pane, for as long as the tool call lasts.
-    [ -z "$(tmux display -p -t "$TMUX_PANE" "#{?$live,#{@agent},}")" ] ||
-        die "supervise runs in a pane of its own: tt supervise start opens one"
+    local sname=$1 root pid
+    root=$(tmux display -p -t "=$sname:" '#{@repo}' 2>/dev/null) || die "no session $sname"
+    [ -n "$root" ] || die "$sname isn't a project session (tt proj)"
     ! pid=$(sv_running "$sname") || die "a supervisor already runs for $sname (pid $pid)"
-    mkdir -p "$(sv_dir "$sname")" "${supervised%/*}"
+    mkdir -p "$(sv_dir "$sname")"
     echo $$ >"$(sv_dir "$sname")/pid"
-    grep -qxF "$root" "$supervised" 2>/dev/null || echo "$root" >>"$supervised"
-    trap '{ grep -vxF "$root" "$supervised" || true; } >"$supervised.$$"; mv "$supervised.$$" "$supervised"; exit 0' INT
-    tmux select-pane -t "$TMUX_PANE" -T supervise
+    trap 'rm -f "$(sv_dir "$sname")/pid"' EXIT
+    trap 'exit 0' INT TERM
     sv_say "supervising $sname"
-    while :; do
-        supervise_tick || sv_say "tick failed"
+    while tmux has-session -t "=$sname" 2>/dev/null; do
+        supervise_tick "$sname" || sv_say "tick failed"
         sleep 2
     done
+    sv_say "$sname is gone"
 }
 
-# supervise_start [session]: a supervisor for the session (by default $TMUX_PANE's), in a pane of its own under its
-# first orchestrator window's agent, unless one runs; prints its pane.
-supervise_start() {
-    local s=${1:-} sname root w
+# sv_session [session]: the session's name and repo, by default $TMUX_PANE's; dies unless it's a project session.
+sv_session() {
+    local s=${1:-}
     [ -n "$s" ] || s=$(tmux display -p -t "${TMUX_PANE:-}" '#{session_id}' 2>/dev/null) || die "no session"
-    IFS=$us read -r sname root < <(tmux display -p -t "$s" "#{session_name}$us#{@repo}") || die "no session $s"
+    IFS=$us read -r sname root < <(tmux display -p -t "$s" "#{session_name}$us#{@repo}" 2>/dev/null) ||
+        die "no session $s"
     [ -n "$root" ] || die "$sname isn't a project session (tt proj)"
-    if sv_running "$sname" >/dev/null; then
-        echo "a supervisor runs for $sname already"
+}
+
+# sv_unit <session name>: the supervisor's systemd user unit.
+sv_unit() { printf 'tt-supervise-%s\n' "${1//[^A-Za-z0-9_.-]/_}"; }
+
+# supervise_start [session]: the session's supervisor (by default $TMUX_PANE's), a systemd user service, unless one
+# runs; prints what it did. It takes tt's environment: the tmux socket's, and the state and runtime directories.
+supervise_start() {
+    local sname root unit pid v env=()
+    sv_session "${1:-}"
+    unit=$(sv_unit "$sname")
+    if pid=$(sv_running "$sname") || systemctl --user is-active --quiet "$unit" 2>/dev/null; then
+        echo "$unit runs already"
         return 0
     fi
-    w=$(mux_orchs "$s" | head -1)
-    [ -n "$w" ] || die "$sname has no orchestrator window"
+    for v in PATH HOME TMPDIR TMUX_TMPDIR XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR TT_WORKTREES \
+        TT_SUPERVISE_BLOCKED TT_SUPERVISE_FACTS; do
+        [ -z "${!v:-}" ] || env+=(-E "$v=${!v}")
+    done
     # shellcheck disable=SC2154 # src is the absolute path set by tt.
-    tmux split-window -d -v -l 8 -P -F '#{pane_id}' -t "$w" -c "$root" "exec $(printf %q "$src") supervise"
+    systemd-run --user --quiet --collect --unit="$unit" --slice=tt.slice "${env[@]}" "$src" _supervise "$sname" ||
+        die "$unit didn't start"
+    echo "started $unit"
 }
 
-# supervise_up: tt up's part: a supervisor again for each repo noted, whose session is back.
+# supervise_status [session]: whether the session's supervisor runs, and each task it watches: its state, and the
+# orchestrator it reports to. Fails when none runs.
+supervise_status() {
+    local sname root unit pid s pane branch state up=0
+    sv_session "${1:-}"
+    unit=$(sv_unit "$sname")
+    if pid=$(sv_running "$sname"); then
+        echo "$unit: running (pid $pid), its log: journalctl --user -u $unit"
+    else
+        echo "$unit: not running; tt supervise start starts it"
+        up=1
+    fi
+    s=$(tmux display -p -t "=$sname:" '#{session_id}')
+    while IFS=$us read -r pane branch state; do
+        [ -n "$branch" ] || continue
+        printf '%s (%s) %s → %s\n' "$branch" "$pane" "${state:-idle}" "$(sv_orch "$pane")"
+    done < <(tmux list-panes -s -t "$s" -F "$(formats '#{pane_id}' '#{@task}' "$live_state")" | fields)
+    return "$up"
+}
+
+# supervise_up: tt up's part: a supervisor for each project session with a task.
 supervise_up() {
-    local root s
-    [ -s "$supervised" ] || return 0
-    while read -r root; do
-        s=$(mux_project "$root")
-        [ -z "$s" ] || supervise_start "$s" >/dev/null
-    done <"$supervised"
+    local s
+    while read -r s; do
+        (supervise_start "$s" >/dev/null 2>&1) || true
+    done < <(tmux list-windows -a -F "#{session_id}$tab#{@kind}$tab#{@task}" 2>/dev/null |
+        awk -F'\t' '$2 == "agent" && $3 != "" && !seen[$1]++ { print $1 }')
+}
+
+# dispatched <pane>: tt new, restore and send, once they've handed the pane work. From an orchestrator's agent, a pane
+# of its own session reports to it from now on (@orch on its window), and the session's supervisor starts unless it
+# runs.
+dispatched() {
+    local me=${TMUX_PANE:-} s role agent out
+    [ -n "$me" ] && [ "$1" != "$me" ] || return 0
+    IFS=$us read -r s role agent < <(tmux display -p -t "$me" "#{session_id}$us#{@role}$us#{?$live,#{@agent},}" \
+        2>/dev/null) || return 0
+    [ "$role" = orchestrator ] && [ -n "$agent" ] || return 0
+    [ "$(tmux display -p -t "$1" '#{session_id}')" != "$s" ] || tmux set -w -t "$1" @orch "$me"
+    out=$(supervise_start "$s" 2>&1) || true
+    case $out in *" runs already") ;; *) echo "tt: $out" >&2 ;; esac
 }

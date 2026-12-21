@@ -297,6 +297,7 @@ restore_line() {
     git -C "$repo" worktree add -q "$path" "$branch"
     pane=$(open_task "$repo" "$path" '')
     run_agent "$pane" "$(provider)" "$prompt" '' "$session$us$rest"
+    dispatched "$pane"
     log_drop "$n"
     mux_focus_new "$pane"
     echo "$pane"
