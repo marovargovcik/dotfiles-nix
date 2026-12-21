@@ -160,7 +160,7 @@ Should the cache be per user?'
     eventually shows "$orch" "draft PR #7, checks: pending"
     pr one '[{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}]'
     tick
-    eventually shows "$orch" "one ($one) is done: 0 commits ahead of main, draft PR #7, checks: passing"
+    eventually shows "$orch" "one ($one) PR changed, still stopped: 0 commits ahead of main, draft PR #7, checks: passing"
     git -C "$tmp/app" commit -q --allow-empty -m moved
     tick
     eventually shows "$orch" "its base main moved to"
@@ -352,4 +352,22 @@ supervising() { kill -0 "$(cat "$XDG_RUNTIME_DIR/tt/supervise/app/pid" 2>/dev/nu
     sleep 1
     run tmux capture-pane -p -J -t "$orch"
     refute_output --partial "is done"
+}
+
+@test "a question is told once, in one wording, with the facts, however many polls follow" {
+    commit_in one
+    commit_in one
+    pr one '[{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}]'
+    to "$one" "done" 'Should I go ahead with 1-3?'
+    tick
+    eventually shows "$orch" "one ($one) asks: Should I go ahead with 1-3? [2 commits ahead of main, draft PR #7, checks: passing]"
+    sleep 1
+    before=$(tmux capture-pane -p -J -t "$orch")
+    tick
+    # Checks failing meanwhile change nothing: the question stands.
+    pr one "$failing"
+    tick
+    tick
+    sleep 1
+    assert_equal "$(tmux capture-pane -p -J -t "$orch")" "$before"
 }

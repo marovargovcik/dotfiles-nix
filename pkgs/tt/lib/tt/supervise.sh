@@ -164,14 +164,19 @@ sv_failing() {
     fi
 }
 
-# sv_stopped <branch> <pane>: a task stopped (done): its facts go to the orchestrator, or its failing checks to it.
+# sv_stopped <branch> <pane> [asked]: a task stopped: what it asks, if it asks, and its facts go to the orchestrator,
+# once for that stop; or, done, its failing checks to it.
 sv_stopped() {
-    local branch=$1 pane=$2 path key base ahead head base_at pr pr_state pr_head checks failing
+    local branch=$1 pane=$2 asked=${3:-} path key base ahead head base_at pr pr_state pr_head checks failing
     path=$(tmux display -p -t "$pane" '#{@task_path}' 2>/dev/null) || path=
     [ -d "$path" ] || return 0
     sv_facts "$branch" "$path" "$root"
     key=$dir/$(sv_key "$branch")
     [ "$pr" = '?' ] || sv_summary >"$key.facts.pr"
+    if [ -n "$asked" ]; then
+        sv_out "$pane" "$branch ($pane) asks: $asked [$(sv_describe)]"
+        return
+    fi
     if [ "$checks" = failing ] && [ "$pr_head" = "$head" ]; then
         sv_failing "$branch" "$pane"
         return
@@ -228,7 +233,7 @@ sv_settled() {
         rm -f "$f"
         [ "$(tmux display -p -t "$pane" "$live_state" 2>/dev/null)" = "$state" ] || continue
         if [ "$state" = asking ]; then
-            sv_out "$pane" "$branch ($pane) asks: $asked"
+            sv_stopped "$branch" "$pane" "${asked:-(no question)}"
         else
             sv_stopped "$branch" "$pane"
         fi
@@ -255,8 +260,9 @@ sv_blocked() {
 }
 
 # sv_poll: every $sv_facts_every seconds, git and gh for each task of the session. The first look at a task only
-# notes its facts; after that, a base that moved is told, and a pull request that changed while its task is stopped:
-# failing checks go to the task (sv_failing), the rest to the orchestrator. A task at work is left until it stops.
+# notes its facts; after that, a base that moved is told, and a pull request whose facts changed while its task is
+# stopped, done (the stop itself was told once, by sv_stopped): failing checks go to the task (sv_failing), the rest
+# to the orchestrator. A task at work is left until it stops.
 sv_poll() {
     local at now pane branch path state key base ahead head base_at pr pr_state pr_head checks failing prev
     now=$(date +%s)
@@ -275,8 +281,9 @@ sv_poll() {
             fi
         fi
         echo "$base_at" >"$key.facts.base"
-        # A stop not settled yet (sv_settled) is no stop.
-        case $state in done | asking) [ ! -f "$key.stop" ] || continue ;; *) continue ;; esac
+        # A stop not settled yet (sv_settled) is no stop. A question is told once, with the facts then: its answer is
+        # what matters, not checks finishing meanwhile.
+        case $state in done) [ ! -f "$key.stop" ] || continue ;; *) continue ;; esac
         # A failed look at gh is no change.
         [ "$pr" != '?' ] || continue
         if ! IFS= read -r prev 2>/dev/null <"$key.facts.pr"; then
@@ -285,11 +292,11 @@ sv_poll() {
         fi
         [ "$prev" != "$(sv_summary)" ] || continue
         sv_summary >"$key.facts.pr"
-        if [ "$checks" = failing ] && [ "$pr_head" = "$head" ] && [ "$state" = "done" ]; then
+        if [ "$checks" = failing ] && [ "$pr_head" = "$head" ]; then
             sv_failing "$branch" "$pane"
         else
             [ "$checks" = failing ] || rm -f "$key.fail"
-            sv_out "$pane" "$branch ($pane) is $state: $(sv_describe)"
+            sv_out "$pane" "$branch ($pane) PR changed, still stopped: $(sv_describe)"
         fi
     done < <(tmux list-panes -s -t "$s" -F "$(formats "#{pane_id}" "#{@task}" "#{@task_path}" "$live_state")" |
         fields)
