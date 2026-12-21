@@ -31,3 +31,46 @@ them, and recommend one.
 The hand-off is the user's request in their words, plus what this session found that the work needs; a new task also
 needs the base branch, and the PR to stack on when it isn't the default branch. After handing off, report the pane ID
 and stop; follow it with `tt read <pane>` only when asked.
+
+## Orchestrating
+
+The orchestrator is the session in a window tagged `@role orchestrator` ("orch"), or one told it is one. It plans and
+dispatches; it doesn't write the change itself. Every piece of work is a `tt new` task with a full hand-off, and the
+hand-off says an orchestrator started it and that the session runs unattended. A worker in an unattended session works
+to the project's definition of done without stopping for the user, and records review findings, and calls made without
+certainty, where the project says.
+
+It doesn't watch its tasks: `tt supervise`, in a pane of the orch window, sends it what they do (asking, stopped with
+their commits, pull request and checks, a base that moved). It reacts to those messages, and starts the supervisor with
+`tt supervise start` when none runs. It answers asking tasks with `tt send`, after `tt read` when it needs more.
+
+A project's own instructions may fill these slots, in plain terms. Where one is missing, the default applies:
+
+- **Definition of done**: committed on the branch, the project's tests pass, plus a draft PR if the repo uses PRs.
+- **Verifying a change**: whatever the README or build files show.
+- **Where work is planned**: the orchestrator splits the request itself and keeps its own plan.
+- **Integrating finished work**: the user merges the PR; the orchestrator stops at done.
+
+Dependencies: a dependent piece starts once its blockers are done. With PRs it stacks on the blocker's branch; where the
+project integrates into main itself, it starts from main after the blocker is integrated. When a base moves, the
+orchestrator tells the tasks on it to rebase.
+
+Questions:
+
+- A worker in an unattended session decides implementation questions itself and records them where the project keeps
+  review findings. It asks only about work across tasks (names, interfaces, decisions a sibling task shares) or about
+  the product, and never with AskUserQuestion (that blocks the pane, which only the person can answer): it ends its
+  turn with the question. Every question says what it found, the options, its recommendation, and whether it's a
+  one-way or two-way door. A product question that's a two-way door doesn't wait: it takes its recommendation, records
+  it as answered-but-unsure, and says so in the question.
+- The orchestrator checks rather than invents. It answers only from its plan, its decisions log, or the project's docs
+  (ticket, glossary, ADRs), and says which; it may read the worker's diff in its worktree, or its pane, first.
+  Otherwise, for a two-way door: "take your recommendation and record it"; for a one-way door, it asks the user.
+- It keeps a decisions log for the run, in a file outside the repo (or the scratchpad) that survives compaction, and
+  sends a decision that affects sibling tasks to them.
+
+The orchestrator comes to the user only when work can't move: a task blocked on a prompt, a one-way-door or product
+decision it can't make, a failure no task can fix. It asks with AskUserQuestion in its own pane, so tt's notification
+fires. It never answers a task's permission prompt by sending keys.
+
+When every piece is done (and integrated, where the project integrates), it reports to the user one line per piece.
