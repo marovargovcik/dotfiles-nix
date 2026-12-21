@@ -29,7 +29,15 @@
 #                                      tmux's order), or moves a session in it
 #   tt count                           blocked agents, and asking and finished ones not looked at yet, as a
 #                                      status-line counter; refreshes the pull requests when over a minute old
-#   tt orch [session [window]]         goes to the session's next orchestrator window after window
+#   tt supervise [start [session]]     tells the orchestrator what its session's tasks do, in a loop in its own
+#                                      pane of the orch window (start opens that pane, unless one runs; tt up
+#                                      restarts it, ctrl-c stops it for good). From the event log and, every few
+#                                      minutes, git and gh, facts only: a task asking, a task stopped (commits
+#                                      ahead of its base, PR, checks: none, pending, failing or passing), a base
+#                                      that moved, batched in one tt send. By itself: a stopped task gets its
+#                                      failing checks (the orchestrator, the third time in a row), a task blocked
+#                                      over 10 minutes gets its person notified
+#   tt orch [session [window]]        goes to the session's next orchestrator window after window
 #   tt orch new [dir [client]]         another orchestrator window in the repo's main checkout, the agent in it
 #   tt switch [--force] [--model <model>] [claude|codex] [pane...]
 #                                      moves the panes, or all agent panes (then new ones start it too), to that
@@ -99,6 +107,8 @@ source "$lib/ui.sh"
 source "$lib/alert.sh"
 # shellcheck source=../lib/tt/pr.sh
 source "$lib/pr.sh"
+# shellcheck source=../lib/tt/supervise.sh
+source "$lib/supervise.sh"
 
 # Every fzf list here reads top-down from the prompt, like the tree; options
 # already in FZF_DEFAULT_OPTS come later and win.
@@ -129,6 +139,13 @@ orch)
     esac
     ;;
 count) count ;;
+supervise)
+    case ${2:-} in
+    start) supervise_start "${3:-}" ;;
+    *) supervise ;;
+    esac
+    ;;
+_supervise-tick) supervise_tick ;;
 switch)
     case ${2:-} in
     --set-model) pick_model "${3:-}" "${4:-}" ;;
@@ -146,7 +163,7 @@ _ui-archive) ui_archive "${@:2}" ;;
 _ui-restore) ui_restore "$2" ;;
 _ui-key) ui_key "${@:2}" ;;
 *)
-    sed -n '5,46s/^# \{0,1\}//p' "$0" >&2
+    sed -n '5,54s/^# \{0,1\}//p' "$0" >&2
     exit 2
     ;;
 esac
