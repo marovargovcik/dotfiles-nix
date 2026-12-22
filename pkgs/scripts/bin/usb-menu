@@ -71,4 +71,5 @@ eject)
     ;;
 esac
 
-pkill -RTMIN+8 -x i3status-rs
+# The Nix wrapper changes the bar's process name, so match its command line.
+pkill -RTMIN+8 -f '^[^ ]*/i3status-rs( |$)'

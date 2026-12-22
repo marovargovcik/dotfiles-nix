@@ -16,4 +16,6 @@ timer() {
 agents_awake() { systemd-inhibit --list --no-legend | grep -q '^agents '; }
 
 # refresh_bar: has i3status-rs redraw the caffeine block.
-refresh_bar() { pkill -RTMIN+9 -x i3status-rs; }
+# The Nix wrapper changes the bar's process name, so match its command line.
+bar_pattern='^[^ ]*/i3status-rs( |$)'
+refresh_bar() { pkill -RTMIN+9 -f "$bar_pattern"; }

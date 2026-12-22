@@ -53,7 +53,8 @@
 
   services.udev.extraRules = ''
     # Repaints the bar's USB block (signal 8) on plug/unplug.
-    ACTION=="add|remove", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", RUN+="${pkgs.procps}/bin/pkill -RTMIN+8 -x i3status-rs"
+    # Match the command line because the Nix wrapper changes the process name.
+    ACTION=="add|remove", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", RUN+="${pkgs.procps}/bin/pkill -RTMIN+8 -f '^[^ ]*/i3status-rs( |$$)'"
   '';
 
   # ---- Locale, users ----

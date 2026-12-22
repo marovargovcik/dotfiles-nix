@@ -7,7 +7,7 @@ source "$BATS_TEST_DIRNAME/helpers.bash"
 setup() {
     # shellcheck disable=SC2119 # the usual tools only
     isolate
-    logged swaylock loginctl
+    logged swaylock systemctl
 }
 
 @test "the menu" {
@@ -26,7 +26,7 @@ power-off"
         "$bin/power-menu"
     done
     assert_equal "$(calls)" "swaylock
-loginctl suspend-then-hibernate
-loginctl reboot
-loginctl poweroff"
+systemctl suspend-then-hibernate
+systemctl reboot
+systemctl poweroff"
 }

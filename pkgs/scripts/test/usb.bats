@@ -32,7 +32,7 @@ eject   Generic Flash Disk   64G"
     run "$bin/usb-menu"
     assert_success
     assert_equal "$(calls)" "udisksctl mount --no-user-interaction -b /dev/sda2
-pkill -RTMIN+8 -x i3status-rs"
+pkill -RTMIN+8 -f ^[^ ]*/i3status-rs( |$)"
 }
 
 @test "open opens a terminal where it's mounted" {
@@ -54,7 +54,7 @@ pkill -RTMIN+8 -x i3status-rs"
     run "$bin/usb-menu"
     assert_equal "$(calls)" "udisksctl unmount --no-user-interaction -b /dev/sda1
 udisksctl power-off --no-user-interaction -b /dev/sda
-pkill -RTMIN+8 -x i3status-rs"
+pkill -RTMIN+8 -f ^[^ ]*/i3status-rs( |$)"
 }
 
 @test "a failure shows udisksctl's error and stops" {

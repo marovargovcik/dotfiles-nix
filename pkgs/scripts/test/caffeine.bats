@@ -10,6 +10,7 @@ robot=$'\U000F06A9'
 empty_cup=$'\U000F06CA'
 real_setsid=$(command -v setsid)
 real_mkfifo=$(command -v mkfifo)
+bar_pattern='^[^ ]*/i3status-rs( |$)'
 
 setup() {
     # shellcheck disable=SC2119 # the usual tools only
@@ -84,8 +85,8 @@ agents_holding() {
     eventually grep -q '^setsid' "$tmp/calls"
     run calls
     assert_line --partial "setsid sh -c systemd-inhibit --what=sleep --who=caffeine"
-    assert_output --partial "i3status-rs sh $until"
-    assert_line "pkill -RTMIN+9 -x i3status-rs"
+    assert_output --partial "pkill -RTMIN+9 -f \"\$2\" sh $until $bar_pattern"
+    assert_line "pkill -RTMIN+9 -f $bar_pattern"
 }
 
 @test "menu: indefinitely starts a timer without end" {
@@ -103,7 +104,7 @@ agents_holding() {
     run wait "$caffeine"
     assert_equal "$status" 143
     assert [ ! -e "$XDG_RUNTIME_DIR/caffeine" ]
-    assert_equal "$(calls)" "pkill -RTMIN+9 -x i3status-rs"
+    assert_equal "$(calls)" "pkill -RTMIN+9 -f $bar_pattern"
 }
 
 @test "menu: a new time replaces the running timer" {

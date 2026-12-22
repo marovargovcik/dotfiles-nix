@@ -46,7 +46,7 @@ start() {
                       while left=$(( $1 - $(date +%s) )); [ "$left" -gt 0 ]; do
                           sleep $(( left < 60 ? left : 60 ))
                       done'\'' sh "$1"
-                  pkill -RTMIN+9 -x i3status-rs' sh "$until" </dev/null >/dev/null 2>&1 &
+                  pkill -RTMIN+9 -f "$2"' sh "$until" "$bar_pattern" </dev/null >/dev/null 2>&1 &
     echo "$! $until" >"$state"
 }
 
