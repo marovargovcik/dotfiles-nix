@@ -12,8 +12,9 @@
 #   a task blocked on a prompt (a permission) for $sv_blocked_after seconds: its person gets a notification, as tt state
 #     sends; the orchestrator is told too
 # The rest goes to the task's orchestrator, everything since the last time in one tt send (queued while it works): a
-# task asking, a task stopped (commits ahead, pull request, checks), checks or a pull request changing while a task
-# is stopped, a task's base moving. A pull request without checks is "checks: none", neither passing nor failing.
+# task asking, a task out of usage, a task stopped (commits ahead, pull request, checks), checks or a pull request
+# changing while a task is stopped, a task's base moving. A pull request without checks is "checks: none", neither
+# passing nor failing.
 #
 # A task's orchestrator is the one that started it, or last sent it work (@orch on its window, set by dispatched);
 # a session may have several. One supervisor per session still: one reader of its event log.
@@ -240,7 +241,8 @@ sv_events() {
 }
 
 # sv_read: acts on what the log says since the last tick. A task that stops (done, or asking) is noted, not told: an
-# agent whose background work (subagents) finishes stops for a second, then works on. sv_settled tells it.
+# agent whose background work (subagents) finishes stops for a second, then works on. sv_settled tells it. One out of
+# usage (limited) is told at once: it won't work on.
 sv_read() {
     local t pane branch agent state asked key
     while IFS=$us read -r t pane branch agent state asked; do
@@ -251,6 +253,10 @@ sv_read() {
         asking | "done")
             rm -f "$key.blocked"
             printf '%s%s%s%s%s%s%s%s%s\n' "$t" "$us" "$pane" "$us" "$branch" "$us" "$state" "$us" "$asked" >"$key.stop"
+            ;;
+        limited)
+            rm -f "$key.blocked" "$key.stop"
+            sv_out "$pane" "$branch ($pane) out of usage: ${asked:-usage limit reached}"
             ;;
         *) rm -f "$key.blocked" "$key.stop" "$key.resend" ;;
         esac

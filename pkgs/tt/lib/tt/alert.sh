@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# Desktop notifications: an agent out of sight that waits on its person (blocked, asking) or is done says so in a
-# notification (notify-send, which mako shows), and a click on it goes to its pane. Not `notify`: that one reloads the
-# open pickers.
+# Desktop notifications: an agent out of sight that waits on its person (blocked, asking), ran out of usage (limited)
+# or is done says so in a notification (notify-send, which mako shows), and a click on it goes to its pane. Not
+# `notify`: that one reloads the open pickers.
 #
 # notify-send waits for the click (-A, which mako's left click invokes), in the background, detached from the hook. A
 # pane's notification replaces its earlier one (-r, by the id kept in $alerts_dir) instead of piling up, and goes once
@@ -56,10 +56,10 @@ asks() {
     [[ $last == *\? ]]
 }
 
-# alert <state> <said>: the notification that the agent in $TMUX_PANE is in the state (blocked, asking or done):
-# its session and task (or window), and a line of what it said: the question it ends on when it asks, else the
-# first. Waiting on its person is critical, done normal. Silent without notify-send. In the background, so the hook
-# doesn't wait on it.
+# alert <state> <said>: the notification that the agent in $TMUX_PANE is in the state (blocked, limited, asking or
+# done): its session and task (or window), and a line of what it said: the question it ends on when it asks, else the
+# first. Waiting on its person, or out of usage, is critical, done normal. Silent without notify-send. In the
+# background, so the hook doesn't wait on it.
 alert() {
     command -v notify-send >/dev/null || return 0
     local state=$1 said=$2 sname where label line urgency=normal f id=
@@ -67,6 +67,7 @@ alert() {
         "#{session_name}$us#{?#{@task},#{@task},#{?#{==:#{@role},orchestrator},orch,#{window_name}}}")
     case $state in
     blocked) label='⚠ waiting on you' urgency=critical ;;
+    limited) label='⊘ out of usage' urgency=critical ;;
     asking) label='? asks you' urgency=critical ;;
     *) label='✓ done' ;;
     esac

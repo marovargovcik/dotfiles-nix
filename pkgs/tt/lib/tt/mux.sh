@@ -144,7 +144,7 @@ mux_first_prompt() {
     for ((i = 0; i < 30; i++)); do
         row=$(tmux display -p -t "$pane" '#{@agent}:#{@agent_state}') || return 1
         case $row in
-        "$agent":working | "$agent":done | "$agent":asking | "$agent":blocked) return 0 ;;
+        "$agent":working | "$agent":done | "$agent":asking | "$agent":blocked | "$agent":limited) return 0 ;;
         esac
         sleep 1
     done

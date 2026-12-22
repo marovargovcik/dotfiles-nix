@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 # The event log: every agent state change in a tmux session, appended by tt state to that session's own file, for tt
 # supervise to read from where it left off. A line per change, tab-separated: time (epoch seconds), pane, task branch
-# (empty outside a task window), agent, state (working, done, asking, blocked, clear), and for asking and blocked
-# what it asks. In $XDG_RUNTIME_DIR: it lasts as long as the tmux server's panes do.
+# (empty outside a task window), agent, state (working, done, asking, blocked, limited, clear), and for asking and
+# blocked what it asks, for limited what the limit said. In $XDG_RUNTIME_DIR: it lasts as long as the tmux server's
+# panes do.
 
 [ -z "${tt_lib_events:-}" ] || return 0
 tt_lib_events=1

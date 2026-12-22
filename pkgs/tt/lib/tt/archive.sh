@@ -172,7 +172,7 @@ status_of() {
     base=$(git rev-parse --abbrev-ref origin/HEAD 2>/dev/null) || base=main
     ahead=$(git rev-list --count "$base..HEAD" 2>/dev/null) || ahead=0
     n=$(($(git status --porcelain | wc -l))) # BSD wc pads with spaces
-    case $agent in working | blocked | asking) tags+=("claude $agent") ;; esac
+    case $agent in working | blocked | asking | limited) tags+=("claude $agent") ;; esac
     [ "$n" -gt 0 ] && tags+=("$n uncommitted")
     [ -n "$pr" ] && tags+=("pr $pr")
     case $pr in

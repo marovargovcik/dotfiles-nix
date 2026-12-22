@@ -170,6 +170,14 @@ order_is() { [ "$("$tt" order | tr '\n' ' ')" = "$1" ]; }
     assert_line --index 6 $'switch --force codex\t  ○ codex (gpt-6.2-sol)  1 pane to switch'
 }
 
+@test "agents: the panes to switch that are out of usage" {
+    ui_session
+    agent_in "$task" limited
+    run "$tt" _ui-rows agents
+    run plain <<<"$output"
+    assert_line --index 6 $'switch --force codex\t  ○ codex (gpt-6.2-sol)  1 pane to switch, 1 out of usage'
+}
+
 @test "agents: Claude's models, default in use until one is set; Codex's from its cache" {
     ui_session
     mkdir -p "$HOME/.codex"
@@ -194,7 +202,7 @@ order_is() { [ "$("$tt" order | tr '\n' ' ')" = "$1" ]; }
     # shellcheck disable=SC2016 # the close action's own shell expands it
     assert_output --regexp '^execute-silent\[.*tmux switch-client -c "\$c" -l \|\| tmux switch-client -c "\$c" -n; '
 
-    eventually prompted codex "$TT_WORKTREES/app/task" "moved this pane from Claude Code to you"
+    eventually codex_ran "$TT_WORKTREES/app/task" ''
     run "$tt" _ui-enter "switch --set-model codex gpt-x"
     assert_output --regexp '^reload-sync\(.*tt _ui-rows agents\)\+change-footer\(enter: switch, '
     assert_equal "$(cat "$XDG_STATE_HOME/tt/model/codex")" gpt-x

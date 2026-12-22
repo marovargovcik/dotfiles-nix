@@ -92,7 +92,7 @@ hook() { TMUX_PANE=$pane "$tt" state "$1" ${3:+"$3"} <<<"$2"; }
 @test "an unknown state is refused" {
     run hook sleeping '{"session_id": ""}'
     assert_failure
-    assert_output "tt: state is start, working, done, asking, blocked or clear"
+    assert_output "tt: state is start, working, done, asking, blocked, limited, failed or clear"
 }
 
 @test "a turn that ends in a question is asking, not done" {
@@ -255,6 +255,65 @@ events() { cut -f2- "$XDG_RUNTIME_DIR/tt/events/app.log"; }
         "$pane" asking "Should I fix the login?" "$pane" "done" "" "$pane" clear "")"
     run awk -F'\t' '$1 !~ /^[0-9]+$/' "$XDG_RUNTIME_DIR/tt/events/app.log"
     assert_output ""
+}
+
+@test "a turn its usage limit ended is limited, notified with what the limit said, and logged" {
+    hook start '{"session_id": "s1", "source": "startup"}'
+    hook working '{"session_id": "s1"}'
+    hook failed '{"session_id": "s1", "hook_event_name": "StopFailure", "error": "rate_limit",
+        "error_details": "You have hit your limit · resets 5pm", "last_assistant_message": "Halfway"}'
+    assert_equal "$(tag "$pane" @agent_state)" limited
+    eventually notified 1
+    run cat "$tmp/notified"
+    assert_output "--id-fd=3|-a|tt|-u|critical|-A|default=Go|app: task — ⊘ out of usage|You have hit your limit · resets 5pm"
+    run events
+    assert_line "$(printf '%s\ttask\tclaude\tlimited\tYou have hit your limit · resets 5pm' "$pane")"
+}
+
+@test "a turn any other API error ended is blocked on that error" {
+    hook start '{"session_id": "s1", "source": "startup"}'
+    hook working '{"session_id": "s1"}'
+    hook failed '{"session_id": "s1", "error": "server_error", "error_details": {"status": 500}}'
+    assert_equal "$(tag "$pane" @agent_state)" blocked
+    run events
+    assert_line "$(printf '%s\ttask\tclaude\tblocked\tits turn failed: server_error: {"status":500}' "$pane")"
+    hook working '{"session_id": "s1"}'
+    hook failed '{"session_id": "s1", "error": "overloaded"}'
+    run events
+    assert_line "$(printf '%s\ttask\tclaude\tblocked\tits turn failed: overloaded' "$pane")"
+}
+
+@test "count: agents out of usage" {
+    hook start '{"session_id": "s1", "source": "startup"}'
+    hook failed '{"session_id": "s1", "error": "rate_limit"}'
+    tmux set -p -t "$pane" @agent_seen 1
+    run "$tt" count
+    assert_output "⊘1 "
+}
+
+@test "the first prompt gets the pane's pickup as context, once; tool use and others' prompts don't" {
+    hook start '{"session_id": "s1", "source": "startup"}'
+    tmux set -p -t "$pane" @agent_pickup "tt switch moved this pane
+from Codex to you"
+    run hook working '{"session_id": "s1", "hook_event_name": "PostToolUse"}'
+    assert_output ""
+    run hook working '{"session_id": "s2", "hook_event_name": "UserPromptSubmit"}'
+    assert_output ""
+    run hook working '{"session_id": "s1", "hook_event_name": "UserPromptSubmit"}'
+    assert_success
+    assert_equal "$(jq -r .hookSpecificOutput.hookEventName <<<"$output")" UserPromptSubmit
+    assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" "tt switch moved this pane
+from Codex to you"
+    assert_equal "$(tag "$pane" @agent_pickup)" ""
+    run hook working '{"session_id": "s1", "hook_event_name": "UserPromptSubmit"}'
+    assert_output ""
+}
+
+@test "Codex's first prompt gets it the same way" {
+    hook start '{"session_id": "x1", "source": "startup"}' codex
+    tmux set -p -t "$pane" @agent_pickup "where Claude Code left off"
+    run hook working '{"session_id": "x1", "hook_event_name": "UserPromptSubmit"}' codex
+    assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" "where Claude Code left off"
 }
 
 @test "a pane outside a task logs no branch" {

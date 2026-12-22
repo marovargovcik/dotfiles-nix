@@ -109,7 +109,7 @@ ui_choice() {
 # ui_agents_rows: tt switch as rows, in sections: the pane the ui was opened from to either agent, all panes to
 # either, then each agent's model. A row's id is the tt command it runs, a head's -.
 ui_agents_rows() {
-    local pane cur where to name n busy agent m slug desc w id slugs=() descs=()
+    local pane cur where to name n busy out agent m slug desc w id slugs=() descs=()
     pane=$(tmux show -qv -t "=$ui_session:" @tt_ui_pane)
     IFS=$us read -r cur where < <(tmux display -p -t "${pane:-none}" "#{?$live,#{@agent},}$us#S:#W" 2>/dev/null)
     ui_head "this pane" "${where:-none}${where:+, }$([ -n "$cur" ] && echo "on $cur" || echo "no agent in it")"
@@ -121,12 +121,13 @@ ui_agents_rows() {
     printf -- '-\t \n'
     ui_head "all panes" "and new ones, which start $(provider)"
     for to in claude codex; do
-        read -r n busy < <(agent_panes | awk -F'\t' -v a="$to" '$2 != a { n++; if ($3 == "working") b++ }
-            END { print n + 0, b + 0 }')
+        read -r n busy out < <(agent_panes | awk -F'\t' -v a="$to" '$2 != a {
+            n++; if ($3 == "working") b++; if ($3 == "limited") l++ } END { print n + 0, b + 0, l + 0 }')
         name=$(on "$to")
         if [ "$n" -gt 0 ]; then
             name+=$'  \033[2m'"$n pane$([ "$n" = 1 ] || echo s) to switch"
             [ "$busy" -eq 0 ] || name+=", $busy working"
+            [ "$out" -eq 0 ] || name+=", $out out of usage"
             name+=$'\033[0m'
         fi
         id=-
@@ -184,8 +185,9 @@ ui_order_rows() {
         END {
             for (i = 1; i <= n; i++) {
                 s = names[i]
-                agents = count(s, "blocked", "\033[31m⚠\033[0m") count(s, "asking", "\033[1;35m?\033[0m") \
-                    count(s, "working", "\033[33m…\033[0m") count(s, "done", "\033[32m✓\033[0m")
+                agents = count(s, "blocked", "\033[31m⚠\033[0m") count(s, "limited", "\033[31m⊘\033[0m") \
+                    count(s, "asking", "\033[1;35m?\033[0m") count(s, "working", "\033[33m…\033[0m") \
+                    count(s, "done", "\033[32m✓\033[0m")
                 win = sprintf("\033[2m%2d window%s\033[0m", windows[s], windows[s] == 1 ? " " : "s")
                 if (s == grab) row = sprintf("\033[1;33m▶ %-" w "s\033[0m", s)
                 else row = sprintf("  %-" w "s", s)

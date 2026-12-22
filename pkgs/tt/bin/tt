@@ -46,20 +46,25 @@
 #                                      type into any task; it's told of all the same
 #   tt orch [session [window]]        goes to the session's next orchestrator window after window
 #   tt orch new [dir [client]]         another orchestrator window in the repo's main checkout, the agent in it
-#   tt switch [--force] [--model <model>] [claude|codex] [pane...]
+#   tt switch [--force] [--model <model>] [--now <pane>]... [--fresh <pane>]... [claude|codex] [pane...]
 #                                      moves the panes, or all agent panes (then new panes start it too), to that
-#                                      agent: it resumes its own conversation there and reads the other's; a working
-#                                      one stays without --force. --model: what tt starts that agent on from now on
-#                                      (codex: gpt-6.2-sol unless set; default resets). With no agent: the one new
-#                                      panes start, and its model. An agent that runs new, send, restore or orch new
+#                                      agent: it resumes its own conversation there. One that was out of usage,
+#                                      blocked or working reads the other's at once and carries on; one that had
+#                                      finished starts with no prompt, and gets where the other left off with its
+#                                      next prompt. A working one stays without --force, unless out of usage.
+#                                      --now: the pane carries on at once; --fresh: a new conversation, nothing
+#                                      read. --model: what tt starts that agent on from now on (codex:
+#                                      gpt-6.2-sol unless set; default resets). With no agent: the one new panes
+#                                      start, and its model. An agent that runs new, send, restore or orch new
 #                                      starts its own kind instead
-#   tt state <start|working|done|asking|blocked|clear> [claude|codex]
+#   tt state <start|working|done|asking|blocked|limited|failed|clear> [claude|codex]
 #                                      agent hook: tags $TMUX_PANE with the agent's state (hook JSON on stdin),
 #                                      and records it in $XDG_RUNTIME_DIR/agents/<pid>, in tmux or not; an
-#                                      agent out of sight that turns blocked, asking or done sends a desktop
-#                                      notification (notify-send), which goes to its pane when clicked. Each
-#                                      change goes to the session's event log, $XDG_RUNTIME_DIR/tt/events,
-#                                      for tt supervise
+#                                      agent out of sight that turns blocked, limited, asking or done sends a
+#                                      desktop notification (notify-send), which goes to its pane when clicked.
+#                                      Each change goes to the session's event log, $XDG_RUNTIME_DIR/tt/events,
+#                                      for tt supervise. A prompt submitted gets the pane's pickup from tt
+#                                      switch as context, on stdout
 #
 # Claude Code's hooks for state (in ~/.claude/settings.json, see the README):
 #   start    SessionStart
@@ -68,8 +73,11 @@
 #            PreToolUse on AskUserQuestion, Notification's elicitation_dialog
 #   done     Stop. Not SubagentStop: subagents run inside the session's turn. asking instead when what the agent
 #            said last ends in a question: tt state done tells them apart.
+#   failed   StopFailure (an API error ended the turn): limited on rate_limit (its usage limit), else blocked
+#            on the error
 #   clear    SessionEnd
-# Codex's, in ~/.codex/hooks.json, are the same events, all but the blocked ones: PermissionRequest only.
+# Codex's, in ~/.codex/hooks.json, are the same events, all but the blocked ones (PermissionRequest only) and
+# StopFailure, which it has no counterpart of: tt switch reads its usage limit from its screen.
 #
 # Tags, never window names or indexes, say what is what:
 #   session  @kind agent, @repo <main checkout>   the rest of tmux stays plain tmux
@@ -79,6 +87,7 @@
 #   pane     @agent, @agent_state, @agent_seen, @agent_session, @agent_since   set by the agent's hooks
 #            @agent_session_<agent>, @agent_transcript_<agent>   each agent's own, for tt switch to come back to
 #            @agent_switched                                     when tt switch last moved it
+#            @agent_pickup                                       where the other agent left off, for the next prompt
 #
 # The worktree comes back at the same path, so `claude --resume` finds the
 # conversation: Claude Code keys transcripts by directory.

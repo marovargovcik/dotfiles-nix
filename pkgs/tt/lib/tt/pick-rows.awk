@@ -12,18 +12,20 @@
 # under a session so keeps its row, above the match. Each row's text is a field of its own, which fzf matches apart
 # (--nth names each field), so a query can't match across two rows.
 
-# How urgent an agent's state is: blocked, asking and not looked at, done and not looked at, working, asking and
-# seen, done and seen, nothing.
+# How urgent an agent's state is: blocked, out of usage, asking and not looked at, done and not looked at, working,
+# asking and seen, done and seen, nothing.
 function rank(state, seen) {
-    if (state == "blocked") return 6
+    if (state == "blocked") return 7
+    if (state == "limited") return 6
     if (seen == "" && state == "asking") return 5
     if (seen == "" && state == "done") return 4
     return state == "working" ? 3 : state == "asking" ? 2 : state == "done" ? 1 : 0
 }
 
 function icon(r) {
-    return r == 6 ? "\033[31m⚠\033[0m" : r == 5 ? "\033[1;35m?\033[0m" : r == 4 ? "\033[32m✓\033[0m" : \
-        r == 3 ? "\033[33m…\033[0m" : r == 2 ? "\033[2m?\033[0m" : r == 1 ? "\033[2m✓\033[0m" : " "
+    return r == 7 ? "\033[31m⚠\033[0m" : r == 6 ? "\033[31m⊘\033[0m" : r == 5 ? "\033[1;35m?\033[0m" : \
+        r == 4 ? "\033[32m✓\033[0m" : r == 3 ? "\033[33m…\033[0m" : r == 2 ? "\033[2m?\033[0m" : \
+        r == 1 ? "\033[2m✓\033[0m" : " "
 }
 
 # age: how long since the epoch second t, the largest unit only: 40s, 12m, 3h, 2d.

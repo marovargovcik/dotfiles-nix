@@ -4,8 +4,10 @@
 #
 # The states: working; blocked, on a prompt of the agent's (a permission, a question); asking, done on a turn that
 # ends in a question ("here's the ticket, should I go ahead?"), which waits on its person as much as blocked does but
-# in no prompt the agent knows of; done. An agent out of sight that turns blocked, asking or done says so in a
-# desktop notification (alert.sh). Each change also goes to its session's event log (events.sh), for tt supervise.
+# in no prompt the agent knows of; limited, its turn cut off by its usage limit (Claude Code's StopFailure, which
+# tt state failed turns into limited, or into blocked on any other error); done. An agent out of sight that turns
+# blocked, limited, asking or done says so in a desktop notification (alert.sh). Each change also goes to its
+# session's event log (events.sh), for tt supervise.
 
 [ -z "${tt_lib_state:-}" ] || return 0
 tt_lib_state=1
@@ -49,7 +51,7 @@ change_state() {
             set -u "${p[@]}" @agent_since
         [ -z "$cur_state" ] || log_event "$agent" clear
         ;;
-    working | done | asking | blocked)
+    working | done | asking | blocked | limited)
         [ "$new" = "$cur_state" ] && return 0
         # Seen right away when someone is looking at the pane.
         if [ "$visible" = 1 ]; then seen=(set "${p[@]}" @agent_seen 1); else seen=(set -u "${p[@]}" @agent_seen); fi
@@ -58,12 +60,12 @@ change_state() {
         save
         case $new in
         asking) log_event "$agent" "$new" "$(plain_line last <<<"$said")" ;;
-        blocked) log_event "$agent" "$new" "$said" ;;
+        blocked | limited) log_event "$agent" "$new" "$said" ;;
         *) log_event "$agent" "$new" ;;
         esac
         [ "$new" = working ] || [ "$visible" = 1 ] || alert "$new" "$said"
         ;;
-    *) die "state is start, working, done, asking, blocked or clear" ;;
+    *) die "state is start, working, done, asking, blocked, limited, failed or clear" ;;
     esac
     notify
 }
@@ -80,23 +82,39 @@ in_sight() {
     tmux list-clients -F "#{session_id} #{client_flags}" | grep "^$sid .*focused" >/dev/null
 }
 
-# state <start|working|done|asking|blocked|clear> [agent]: records the agent's state from its hook (JSON on stdin), and
-# tags its tmux pane with it. done becomes asking when what the agent said last ends in a question.
+# state <start|working|done|asking|blocked|limited|failed|clear> [agent]: records the agent's state from its hook (JSON
+# on stdin), and tags its tmux pane with it. done becomes asking when what the agent said last ends in a question;
+# failed (a turn an API error ended) becomes limited on a rate limit, else blocked on the error. A prompt submitted
+# (working from UserPromptSubmit) gets the pane's pickup (takeover.sh) as context, once: on stdout, as both agents
+# read it.
 state() {
-    local new=${1:-} agent=${2:-claude} input sid transcript source cur cur_state visible=0 said=
+    local new=${1:-} agent=${2:-claude} input sid transcript source event err cur cur_state visible=0 said=
     input=$(cat)
-    IFS=$us read -r sid transcript source < <(jq -r \
-        '[.session_id // "", .transcript_path // "", .source // ""] | join("\u001f")' <<<"$input" 2>/dev/null) || true
+    IFS=$us read -r sid transcript source event err < <(jq -r '[.session_id // "", .transcript_path // "",
+        .source // "", .hook_event_name // "", .error // ""] | join("\u001f")' <<<"$input" 2>/dev/null) || true
     case $new in
     done)
         said=$(last_said "$input")
         ! asks "$said" || new=asking
         ;;
     blocked) said=$(asked_for "$input") ;;
+    failed)
+        said=$(jq -r '.error_details // "" | if type == "string" then . else tojson end' <<<"$input" 2>/dev/null) ||
+            said=
+        if [ "$err" = rate_limit ]; then
+            new=limited
+            [ -n "$said" ] || said=$(last_said "$input")
+            [ -n "$said" ] || said='usage limit reached'
+        else
+            new=blocked
+            said="its turn failed: ${err:-unknown}${said:+: $said}"
+        fi
+        ;;
+    limited) said=$(last_said "$input") ;;
     esac
     case $new in
     start) record "$agent" idle "$sid" ;;
-    working | done | asking | blocked | clear) record "$agent" "$new" "$sid" ;;
+    working | done | asking | blocked | limited | clear) record "$agent" "$new" "$sid" ;;
     esac
     # Run by the agent's hooks, which inherit $TMUX_PANE: outside tmux, nothing to tag.
     [ -n "${TMUX_PANE:-}" ] || return 0
@@ -106,14 +124,27 @@ state() {
     else
         ! in_sight || visible=1
         change_state "$agent" "$new" "$sid" "$cur" "$cur_state" "$visible" "$said"
+        [ "$new" != working ] || [ "$event" != UserPromptSubmit ] || give_pickup "$sid" "$cur"
     fi
 }
 
-# count: blocked agents, and asking and finished ones not looked at yet, as a status-line counter. The status line
-# runs it every few seconds, so it also refreshes the pull requests, when they're over a minute old.
+# give_pickup <session> <pane's session>: the pickup tt switch left on $TMUX_PANE, as UserPromptSubmit's added
+# context, which Claude Code and Codex both take; then it goes. Not for a prompt of another session (a claude -p the
+# agent runs).
+give_pickup() {
+    local pickup
+    [ -z "$2" ] || [ -z "$1" ] || [ "$1" = "$2" ] || return 0
+    pickup=$(tmux show -pqv -t "$TMUX_PANE" @agent_pickup)
+    [ -n "$pickup" ] || return 0
+    tmux set -u -p -t "$TMUX_PANE" @agent_pickup
+    jq -n --arg c "$pickup" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: $c}}'
+}
+
+# count: blocked agents, ones out of usage, and asking and finished ones not looked at yet, as a status-line counter.
+# The status line runs it every few seconds, so it also refreshes the pull requests, when they're over a minute old.
 count() {
     prs_refresh_bg
     tmux list-panes -a -F "$live_state#{@agent_seen}" 2>/dev/null |
-        awk '$0 ~ /^blocked/ { b++ } $0 == "asking" { a++ } $0 == "done" { d++ }
-             END { if (b) printf "⚠%d ", b; if (a) printf "?%d ", a; if (d) printf "✓%d ", d }'
+        awk '$0 ~ /^blocked/ { b++ } $0 ~ /^limited/ { l++ } $0 == "asking" { a++ } $0 == "done" { d++ }
+             END { if (b) printf "⚠%d ", b; if (l) printf "⊘%d ", l; if (a) printf "?%d ", a; if (d) printf "✓%d ", d }'
 }

@@ -36,6 +36,8 @@ in
         PreToolUse = map (h: h // { matcher = "AskUserQuestion"; }) (ttHook "blocked");
         Notification = map (h: h // { matcher = "elicitation_dialog"; }) (ttHook "blocked");
         Stop = ttHook "done";
+        # A turn an API error ended (a usage limit, an overload): no Stop, so the pane would stay working.
+        StopFailure = ttHook "failed";
         SessionEnd = ttHook "clear";
       };
     };

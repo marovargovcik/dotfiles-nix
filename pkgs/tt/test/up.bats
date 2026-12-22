@@ -48,13 +48,14 @@ task::task:$TT_WORKTREES/app/task"
     assert_equal "$(tag "$(window_of "$TT_WORKTREES/app/task")" @agent_session)" "claude-${task#%}"
 }
 
-@test "with codex active, a pane that was on claude comes back on codex, taking over from Claude's conversation" {
+@test "with codex active, a pane that was on claude comes back on codex, with Claude's conversation for its next prompt" {
     agent_in "$task"
     provider codex
     restart
     "$tt" up </dev/null
-    eventually prompted codex "$TT_WORKTREES/app/task" "moved this pane from Claude Code to you"
-    prompted codex "$TT_WORKTREES/app/task" "$tmp/t/claude-${task#%}"
+    eventually codex_ran "$TT_WORKTREES/app/task" ''
+    pickup=$(tag "$(window_of "$TT_WORKTREES/app/task")" @agent_pickup)
+    [[ $pickup == "tt switch moved this pane from Claude Code to you"*"$tmp/t/claude-${task#%}"* ]]
     assert [ -n "$(tag "$(window_of "$TT_WORKTREES/app/task")" @agent_switched)" ]
 }
 

@@ -95,6 +95,17 @@ $(tag keep:0 window_id)|  └─ 0 bash       bash        home  keep:0"
     assert_line --index 0 --partial $'\033[32m✓\033[0m \033[1m'app
 }
 
+@test "an agent out of usage: a red ⊘, below blocked, above asking" {
+    agent_in "$task" limited
+    agent_in "$orch" asking
+    run find_rows
+    assert_line --index 0 --partial $'\033[31m⊘\033[0m \033[1m'app
+    assert_line --index 2 --partial $'\033[31m⊘\033[0m └─ 1'
+    TMUX_PANE=$orch "$tt" state blocked <<<"{\"session_id\": \"claude-${orch#%}\"}"
+    run find_rows
+    assert_line --index 0 --partial $'\033[31m⚠\033[0m \033[1m'app
+}
+
 @test "a task's pull request, from its window's tag, in a column of its own" {
     eventually runs "$task" claude
     eventually runs "$orch" claude

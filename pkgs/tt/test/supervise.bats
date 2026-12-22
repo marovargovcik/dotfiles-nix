@@ -71,6 +71,14 @@ Should the cache be per user?'
     eventually shows "$orch" "one ($one) asks: Should the cache be per user?"
 }
 
+@test "a task out of usage goes to the orchestrator at once, with what the limit said" {
+    export TT_SUPERVISE_SETTLE=600
+    jq -nc --arg s "claude-${one#%}" '{session_id: $s, error: "rate_limit", error_details: "resets 5pm"}' |
+        TMUX_PANE=$one "$tt" state failed
+    tick
+    eventually shows "$orch" "one ($one) out of usage: resets 5pm"
+}
+
 @test "a task stopping goes to the orchestrator with its facts: commits ahead of its base, no PR" {
     commit_in one
     to "$one" "done"
