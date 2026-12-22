@@ -123,3 +123,28 @@ exec "'"$tmp"'/codex-composer" "$@"'
     assert_success
     assert_equal "$(tmux list-sessions -F '#{session_name}')" keep
 }
+
+@test "run from a claude pane while codex is active, the task starts claude" {
+    provider codex
+    caller=$(agent_pane claude)
+    TMUX_PANE=$caller run "$tt" new feat/login </dev/null
+    assert_success
+    eventually claude_ran "$TT_WORKTREES/app/feat-login" ''
+    run -1 grep -F "$TT_WORKTREES/app/feat-login" "$tmp/codex.log"
+}
+
+@test "run from a codex pane while claude is active, the task starts codex" {
+    caller=$(agent_pane codex)
+    TMUX_PANE=$caller run "$tt" new feat/login </dev/null
+    assert_success
+    eventually codex_ran "$TT_WORKTREES/app/feat-login" ''
+    run -1 grep -F "$TT_WORKTREES/app/feat-login" "$tmp/claude.log"
+}
+
+@test "run from a pane that runs no agent, the task starts the active provider's" {
+    provider codex
+    caller=$(tmux display -p -t keep:0 '#{pane_id}')
+    TMUX_PANE=$caller run "$tt" new feat/login </dev/null
+    assert_success
+    eventually codex_ran "$TT_WORKTREES/app/feat-login" ''
+}

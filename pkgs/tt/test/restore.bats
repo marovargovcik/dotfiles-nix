@@ -61,3 +61,25 @@ teardown() {
     assert_failure
     assert_output "tt: nothing archived"
 }
+
+@test "run from a claude pane while codex is active, claude resumes the task" {
+    provider codex
+    caller=$(agent_pane claude)
+    TMUX_PANE=$caller run "$tt" restore -p 'carry on' NUX-12 </dev/null
+    assert_success
+    eventually claude_ran "$TT_WORKTREES/app/nux-12-login" '--resume id-nux-12-login carry on'
+}
+
+@test "run from a codex pane while claude is active, codex takes the task over" {
+    caller=$(agent_pane codex)
+    TMUX_PANE=$caller run "$tt" restore -p 'carry on' NUX-12 </dev/null
+    assert_success
+    eventually prompted codex "$TT_WORKTREES/app/nux-12-login" 'carry on'
+}
+
+@test "run outside an agent pane while codex is active, codex takes the task over" {
+    provider codex
+    run "$tt" restore -p 'carry on' NUX-12 </dev/null
+    assert_success
+    eventually prompted codex "$TT_WORKTREES/app/nux-12-login" 'carry on'
+}

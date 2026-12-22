@@ -21,6 +21,14 @@ prompt_arg() {
 # provider: the agent new panes start, claude or codex.
 provider() { cat "$provider_file" 2>/dev/null || echo claude; }
 
+# start_agent: the agent a pane tt starts for its caller runs: the caller's own when an agent pane runs tt (an agent
+# starting another starts its own kind), or else provider.
+start_agent() {
+    local agent=
+    [ -z "${TMUX_PANE:-}" ] || agent=$(tmux display -p -t "$TMUX_PANE" "#{?$live,#{@agent},}" 2>/dev/null) || agent=
+    echo "${agent:-$(provider)}"
+}
+
 # set_provider <claude|codex>: makes it the agent new panes start.
 set_provider() {
     mkdir -p "${provider_file%/*}"
@@ -104,11 +112,12 @@ resume_cmd() {
     esac
 }
 
-# agent_cmd <dir> <resume|new> <prompt>: the command that starts the active provider's agent in a directory,
-# resuming its newest conversation there if asked. Codex finds its own: its history is a database, not files.
+# agent_cmd <dir> <resume|new> <prompt> [agent]: the command that starts the agent (the active provider's unless
+# given) in a directory, resuming its newest conversation there if asked. Codex finds its own: its history is a
+# database, not files.
 agent_cmd() {
-    local dir=$1 resume=$2 prompt=$3 agent session=
-    agent=$(provider)
+    local dir=$1 resume=$2 prompt=$3 agent=${4:-} session=
+    [ -n "$agent" ] || agent=$(provider)
     if [ "$resume" = resume ]; then
         if [ "$agent" = codex ]; then session=--last; else session=$(session_in "$dir"); fi
     fi

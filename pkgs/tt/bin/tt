@@ -47,11 +47,12 @@
 #   tt orch [session [window]]        goes to the session's next orchestrator window after window
 #   tt orch new [dir [client]]         another orchestrator window in the repo's main checkout, the agent in it
 #   tt switch [--force] [--model <model>] [claude|codex] [pane...]
-#                                      moves the panes, or all agent panes (then new ones start it too), to that
+#                                      moves the panes, or all agent panes (then new panes start it too), to that
 #                                      agent: it resumes its own conversation there and reads the other's; a working
 #                                      one stays without --force. --model: what tt starts that agent on from now on
 #                                      (codex: gpt-6.2-sol unless set; default resets). With no agent: the one new
-#                                      panes start, and its model
+#                                      panes start, and its model. An agent that runs new, send, restore or orch new
+#                                      starts its own kind instead
 #   tt state <start|working|done|asking|blocked|clear> [claude|codex]
 #                                      agent hook: tags $TMUX_PANE with the agent's state (hook JSON on stdin),
 #                                      and records it in $XDG_RUNTIME_DIR/agents/<pid>, in tmux or not; an

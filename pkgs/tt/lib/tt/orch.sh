@@ -8,13 +8,15 @@ tt_lib_orch=1
 source "${BASH_SOURCE[0]%/*}/project.sh"
 
 # new_orch [dir [client]]: another orchestrator window in the repo's main checkout, the agent started fresh; prints
-# its pane. From a key binding (run-shell) there is no tty: the client is named.
+# its pane. From a key binding (run-shell) there is no tty: the client is named, and its person gets the active
+# provider; an agent that runs it gets its own kind (start_agent).
 new_orch() {
-    local root s pane
+    local root s pane agent
     root=$(repo_root "${1:-.}") || die "not in a git repo"
     s=$(project "$root")
     pane=$(mux_create_orch "$s" "$root")
-    mux_run "$pane" "$(agent_cmd "$root" new '')"
+    if [ -n "${2:-}" ]; then agent=$(provider); else agent=$(start_agent); fi
+    mux_run "$pane" "$(agent_cmd "$root" new '' "$agent")"
     if [ -n "${2:-}" ]; then
         tmux switch-client -c "$2" -t "$pane" \; select-window -t "$pane"
     else

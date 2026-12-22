@@ -104,7 +104,7 @@ new() {
     path=$(worktree_path "$root" "$branch")
     [ -e "$path" ] && die "$path already exists"
     add_worktree "$root" "$path" "$branch" "$base"
-    agent=$(provider)
+    agent=$(start_agent)
     pane=$(open_task "$root" "$path" "$(resume_cmd "$agent" '' '')")
     [ -z "$prompt" ] || mux_handoff "$pane" "$agent" "$prompt"
     dispatched "$pane"

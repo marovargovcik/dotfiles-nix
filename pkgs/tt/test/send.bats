@@ -130,3 +130,26 @@ exec -a claude bash -c "while IFS= read -r line; do printf \"%s\\n\" \"\$line\";
     assert_equal "${lines[-2]}" 'some output'
     assert_regex "${lines[-1]}" '\$ $'
 }
+
+@test "run from a claude pane while codex is active, a shell starts claude" {
+    provider codex
+    agent_in "$pane"
+    shell=$(tmux new-window -d -P -F '#{pane_id}' -t keep: -c "$tmp/app")
+    eventually runs "$shell" bash
+    stub_composer claude '❯ '
+    TMUX_PANE=$pane run "$tt" send "$shell" 'a hand-off'
+    assert_output "$shell: started claude"
+    eventually test -f "$tmp/claude.input"
+    assert_equal "$(cat "$tmp/claude.input")" 'a hand-off'
+}
+
+@test "run from a codex pane while claude is active, a shell starts codex" {
+    caller=$(agent_pane codex)
+    shell=$(tmux new-window -d -P -F '#{pane_id}' -t keep: -c "$tmp/app")
+    eventually runs "$shell" bash
+    stub_composer codex '› Ask Codex to do anything'
+    TMUX_PANE=$caller run "$tt" send "$shell" 'a hand-off'
+    assert_output "$shell: started codex"
+    eventually test -f "$tmp/codex.input"
+    assert_equal "$(cat "$tmp/codex.input")" 'a hand-off'
+}

@@ -228,3 +228,12 @@ agent_in() {
         TMUX_PANE=$1 "$tt" state start "$agent"
     [ -z "${2:-}" ] || printf '{"session_id": "%s"}' "$sid" | TMUX_PANE=$1 "$tt" state "$2" "$agent"
 }
+
+# agent_pane <agent>: a pane of its own running the agent, its hooks having told tt so, as the caller of a tt command
+# that an agent runs (TMUX_PANE=<it>); prints it. The agent logs its start in $HOME.
+agent_pane() {
+    local p
+    p=$(tmux new-window -d -P -F '#{pane_id}' -t keep: -c "$HOME" "$1")
+    agent_in "$p" "" "$1"
+    echo "$p"
+}

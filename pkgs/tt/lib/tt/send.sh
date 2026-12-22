@@ -10,7 +10,7 @@ source "${BASH_SOURCE[0]%/*}/mux.sh"
 source "${BASH_SOURCE[0]%/*}/agent.sh"
 # dispatched is supervise.sh's, which sources this file: bin/tt sources both.
 
-# send <pane> <hand-off>: prompts the pane's agent, or starts the active provider's on it at a shell's prompt;
+# send <pane> <hand-off>: prompts the pane's agent, or starts one on it at a shell's prompt (start_agent);
 # refuses a pane waiting on its person in a prompt (blocked), or running anything else. One that asks a question in
 # its text (asking) takes the hand-off as its answer, like a done one. A composer holding its person's draft gets
 # nothing either, exit 4: the paste would join the draft and submit it. Sent again later, it goes through once they've
@@ -24,10 +24,11 @@ send() {
     [ "$cmd" = "$agent" ] || agent=
     if [ -z "$agent" ]; then
         is_shell "$cmd" || die "$pane is running $cmd, not a shell; nothing sent"
-        mux_run "$pane" "$(agent_cmd "$cwd" new '')"
-        mux_handoff "$pane" "$(provider)" "$handoff"
+        agent=$(start_agent)
+        mux_run "$pane" "$(agent_cmd "$cwd" new '' "$agent")"
+        mux_handoff "$pane" "$agent" "$handoff"
         dispatched "$pane"
-        echo "$pane: started $(provider)"
+        echo "$pane: started $agent"
         return
     fi
     [ "$state" != blocked ] || die "$pane is waiting on you; nothing sent"
