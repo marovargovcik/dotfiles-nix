@@ -8,7 +8,7 @@ tt_lib_project=1
 source "${BASH_SOURCE[0]%/*}/mux.sh"
 # shellcheck source=agent.sh
 source "${BASH_SOURCE[0]%/*}/agent.sh"
-# dispatched is supervise.sh's, which sources this file: bin/tt sources both.
+# dispatched is wait.sh's: bin/tt sources both.
 
 # repo_root <path>: the main checkout of the repo a path is in.
 repo_root() {
@@ -73,7 +73,7 @@ default_base() {
 }
 
 # add_worktree <root> <path> <branch> <base>: a worktree for the branch, which starts at base when it's new. The base
-# is kept in the branch's config (branch.<branch>.ttBase), by name (HEAD: the branch it is), for tt supervise to count
+# is kept in the branch's config (branch.<branch>.ttBase), by name (HEAD: the branch it is), for tt wait to count
 # commits ahead of and see it move; it goes with the branch, through tt archive and restore.
 add_worktree() {
     local root=$1 path=$2 branch=$3 base=$4

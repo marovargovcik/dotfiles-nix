@@ -8,7 +8,7 @@ tt_lib_send=1
 source "${BASH_SOURCE[0]%/*}/mux.sh"
 # shellcheck source=agent.sh
 source "${BASH_SOURCE[0]%/*}/agent.sh"
-# dispatched is supervise.sh's, which sources this file: bin/tt sources both.
+# dispatched is wait.sh's: bin/tt sources both.
 
 # send <pane> <hand-off>: prompts the pane's agent, or starts one on it at a shell's prompt (start_agent);
 # refuses a pane waiting on its person in a prompt (blocked), or running anything else. One that asks a question in

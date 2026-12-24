@@ -7,7 +7,7 @@
 # in no prompt the agent knows of; limited, its turn cut off by its usage limit (Claude Code's StopFailure, which
 # tt state failed turns into limited, or into blocked on any other error); done. An agent out of sight that turns
 # blocked, limited, asking or done says so in a desktop notification (alert.sh). Each change also goes to its
-# session's event log (events.sh), for tt supervise.
+# session's event log (events.sh), for tt wait.
 
 [ -z "${tt_lib_state:-}" ] || return 0
 tt_lib_state=1

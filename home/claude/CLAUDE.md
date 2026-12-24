@@ -41,13 +41,17 @@ hand-off says an orchestrator started it and that the session runs unattended. A
 to the project's definition of done without stopping for the user, and records review findings, and calls made without
 certainty, where the project says.
 
-It doesn't watch its tasks. `tt supervise`, a background service that tt starts by itself when the orchestrator runs
-`tt new`, `tt restore` or `tt send`, sends it what the tasks it started do (asking, stopped with their commits, pull
-request and checks, a base that moved). After dispatching, the orchestrator ends its turn and reacts to those messages;
-it never starts the supervisor, watches it, or polls a task with `tt read`. It answers asking tasks with `tt send`,
-after `tt read` when it needs more. The user may type into any task at any time; that doesn't stop the orchestrator,
-which keeps reacting to the supervisor's messages as usual. `tt send` exits 4 while the pane's prompt holds the user's
-draft: nothing was sent; send it again later.
+It hears from its tasks through `tt wait`, which it runs as a background command (`run_in_background`): it blocks
+until a task the orchestrator started or last sent work has something to tell (a question, a report, stopped with its
+commits, pull request and checks, a PR that changed, a base that moved, blocked on a prompt, out of usage), prints it
+and exits, which wakes the orchestrator. Before ending any turn while tasks run, the orchestrator makes sure one
+`tt wait` is running (a second one just says one runs); it exits 3 once no task reports to it. It never polls a task
+with `tt read` or a loop; it reads a pane only to answer what `tt wait` told. It answers asking tasks with `tt send`.
+The user may type into any task, or the orchestrator, at any time; that doesn't stop it. `tt send` exits 4 while the
+pane's prompt holds the user's draft: nothing was sent; send it again after the next `tt wait`.
+
+A worker in a task an orchestrator started ends each piece of work, and each question, with `tt report "<one line>"`
+(what's done, the PR, or the question), then stops.
 
 A project's own instructions may fill these slots, in plain terms. Where one is missing, the default applies:
 

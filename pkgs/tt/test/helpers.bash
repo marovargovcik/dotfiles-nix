@@ -30,7 +30,7 @@ setup_tt() {
     stub_claude
     stub_codex
     stub gh 'exit 1'
-    # Never a real user unit: tt supervise start would run one outside the test.
+    # Never a real user unit.
     stub systemd-run 'exit 1'
     stub systemctl 'exit 3'
     # Notifications go to $tmp/notified, a line each, their arguments between |, each with id 42; a click's window

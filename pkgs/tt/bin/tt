@@ -30,20 +30,16 @@
 #                                      tmux's order), or moves a session in it
 #   tt count                           blocked agents, and asking and finished ones not looked at yet, as a
 #                                      status-line counter; refreshes the pull requests when over a minute old
-#   tt supervise <start|status> [session]
-#                                      tells the session's orchestrators what their tasks do: a background
-#                                      service, the systemd user unit tt-supervise-<session>, its log in
-#                                      journalctl --user -u tt-supervise-<session>. tt new, restore and send
-#                                      start it when an orchestrator's agent runs them, and that orchestrator
-#                                      is the one the task reports to; tt up starts it again for each session
-#                                      with tasks; start is the manual way. status: whether it runs, and each
-#                                      task with its state and orchestrator. From the event log and, every few
-#                                      minutes, git and gh, facts only: a task asking or stopped, once it has been
-#                                      for a minute (commits ahead of its base, PR, checks: none, pending, failing
-#                                      or passing), a base that moved, batched in one tt send. By itself: a stopped
-#                                      task gets its failing checks (the orchestrator, the third time in a row), a
-#                                      task blocked over 10 minutes gets its person notified. Its person may
-#                                      type into any task; it's told of all the same
+#   tt wait                            run by an orchestrator's agent as a background command: blocks until one
+#                                      of its tasks (those it started or last sent work) has something to tell,
+#                                      prints it and exits; the agent starts it again. Facts only: a task asking,
+#                                      out of usage or reporting (tt report), at once; one stopped for a minute,
+#                                      with commits ahead of its base, PR and checks (none, pending, failing with
+#                                      which, passing), unless that's what it last told and no work went to the
+#                                      task since; a stopped task's PR changing; a base that moved, for tasks
+#                                      with an open PR on it; a task blocked over 10 minutes, whose person gets
+#                                      notified too. Exits 3 when no task reports to it
+#   tt report <text>                   run in a task's pane: a line for its orchestrator's tt wait
 #   tt orch [session [window]]        goes to the session's next orchestrator window after window
 #   tt orch new [dir [client]]         another orchestrator window in the repo's main checkout, the agent in it
 #   tt switch [--force] [--model <model>] [--now <pane>]... [--fresh <pane>]... [claude|codex] [pane...]
@@ -63,7 +59,7 @@
 #                                      agent out of sight that turns blocked, limited, asking or done sends a
 #                                      desktop notification (notify-send), which goes to its pane when clicked.
 #                                      Each change goes to the session's event log, $XDG_RUNTIME_DIR/tt/events,
-#                                      for tt supervise. A prompt submitted gets the pane's pickup from tt
+#                                      for tt wait. A prompt submitted gets the pane's pickup from tt
 #                                      switch as context, on stdout
 #
 # Claude Code's hooks for state (in ~/.claude/settings.json, see the README):
@@ -124,8 +120,8 @@ source "$lib/ui.sh"
 source "$lib/alert.sh"
 # shellcheck source=../lib/tt/pr.sh
 source "$lib/pr.sh"
-# shellcheck source=../lib/tt/supervise.sh
-source "$lib/supervise.sh"
+# shellcheck source=../lib/tt/wait.sh
+source "$lib/wait.sh"
 
 # Every fzf list here reads top-down from the prompt, like the tree; options
 # already in FZF_DEFAULT_OPTS come later and win.
@@ -156,18 +152,9 @@ orch)
     esac
     ;;
 count) count ;;
-supervise)
-    case $#:${2:-}:${3:-} in
-    2:start: | 2:status:) "supervise_$2" ;;
-    3:start:[!-]* | 3:status:[!-]*) "supervise_$2" "$3" ;;
-    *)
-        echo "usage: tt supervise <start|status> [session]" >&2
-        exit 2
-        ;;
-    esac
-    ;;
-_supervise) supervise "$2" ;;
-_supervise-tick) supervise_tick "$2" ;;
+wait) wait_cmd ;;
+_wait-once) wait_once ;;
+report) report "${2:-}" ;;
 switch)
     case ${2:-} in
     --set-model) pick_model "${3:-}" "${4:-}" ;;
@@ -185,7 +172,7 @@ _ui-archive) ui_archive "${@:2}" ;;
 _ui-restore) ui_restore "$2" ;;
 _ui-key) ui_key "${@:2}" ;;
 *)
-    sed -n '5,59s/^# \{0,1\}//p' "$0" >&2
+    sed -n '5,55s/^# \{0,1\}//p' "$0" >&2
     exit 2
     ;;
 esac

@@ -87,7 +87,7 @@ reopen() {
     run_agent "$p" "$(provider)" '' '' "$conv"
 }
 
-# up: starts tt ui, reopens every recorded agent pane, then the supervisors that ran (supervise.sh). One at a time:
+# up: starts tt ui, then reopens every recorded agent pane. One at a time:
 # the first session this creates starts the server, whose config runs tt up as well (and so starts tt ui; without a
 # server, nothing here does). A lock left by a killed run expires. Run from a terminal outside tmux, it attaches to
 # what came back.
@@ -102,7 +102,6 @@ up() {
     for r in "${records[@]}"; do
         reopen "$r"
     done
-    supervise_up
     if [ -z "${TMUX:-}" ] && [ -t 0 ] && tmux has-session 2>/dev/null; then
         rmdir "$lock" && trap - EXIT
         exec tmux attach -t "=$(session_order | head -1)"

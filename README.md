@@ -166,8 +166,6 @@ oomctl
 nix shell nixpkgs#stress-ng -c stress-ng --vm 1 --vm-bytes 110% --vm-keep
 podman info --format '{{.Host.Security.Rootless}}'   # true
 ls $XDG_RUNTIME_DIR/podman/podman.sock
-tt supervise status                               # from a project session with tasks: running, each task → its orchestrator
-journalctl --user -u tt-supervise-<session>       # what the supervisor told whom
 ```
 
 ## 7. Maintenance
