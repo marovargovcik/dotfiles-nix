@@ -79,8 +79,15 @@ mux_create_task() {
 # mux_run <pane> <command>: types the command at the pane's shell prompt.
 mux_run() { tmux send-keys -t "$1" -l "$2" \; send-keys -t "$1" Enter; }
 
-# Claude Code's composer, empty: its marker, then nothing or the placeholder that suggests a prompt.
-claude_empty='^❯[[:space:] ]*(Try ".*")?[[:space:] ]*$'
+# mux_undim: the lines of capture-pane -e without their dim runs (from SGR 2 to a reset, SGR 0 or 22, or the line's
+# end) and without the escapes left: the text as typed.
+mux_undim() {
+    sed -E 's/\x1b\[(0|22)?m/\x01/g; s/\x1b\[2m[^\x01]*//g; s/\x1b\[[0-9;:?]*[A-Za-z]//g; s/\x01//g'
+}
+
+# Claude Code's composer, empty, once mux_undim has dropped its dim text: its marker, then nothing. Its placeholder
+# (Try "...") and its suggested next prompt are dim, what its person types isn't; as plain text they look alike.
+claude_empty='^❯[[:space:] ]*$'
 
 # mux_send <pane> <text>: pastes the text into the pane's program and submits it. Bracketed paste (-p) keeps
 # newlines from submitting early; Enter goes separately, after the TUI has taken the paste in. A working agent queues
@@ -93,21 +100,27 @@ mux_send() {
 }
 
 # mux_draft <pane> <agent>: whether Claude Code's composer holds a draft (its person typing): the screen's last line
-# starting with its marker has more on it than the placeholder. A paste would join the draft and submit it. Codex
-# shows varying placeholders, as text alone: it's never known to have one.
+# starting with its marker has text on it that isn't dim (claude_empty). A paste would join the draft and submit it.
+# Codex shows varying placeholders, as text alone: it's never known to have one.
 mux_draft() {
     local paste line
     [ "$2" = claude ] || return 1
     paste=$(tmux display -p -t "$1" '#{bracket_paste_flag}') && [ "$paste" = 1 ] || return 1
-    line=$(tmux capture-pane -p -J -t "$1" | grep '^❯' | tail -1) || return 1
+    line=$(tmux capture-pane -p -e -J -t "$1" | mux_undim | grep '^❯' | tail -1) || return 1
     [[ ! $line =~ $claude_empty ]]
 }
 
-# mux_input_row <pane> <agent>: the row containing the cursor in the agent's bracketed-paste TUI.
+# mux_input_row <pane> <agent>: the row containing the cursor in the agent's bracketed-paste TUI; Claude's without
+# its dim text (claude_empty).
 mux_input_row() {
     local cmd paste row
     read -r cmd paste row < <(tmux display -p -t "$1" '#{pane_current_command} #{bracket_paste_flag} #{cursor_y}') &&
-        [ "$cmd" = "$2" ] && [ "$paste" = 1 ] && tmux capture-pane -p -t "$1" -S "$row" -E "$row"
+        [ "$cmd" = "$2" ] && [ "$paste" = 1 ] || return 1
+    if [ "$2" = claude ]; then
+        tmux capture-pane -p -e -t "$1" -S "$row" -E "$row" | mux_undim
+    else
+        tmux capture-pane -p -t "$1" -S "$row" -E "$row"
+    fi
 }
 
 # mux_first_prompt <pane> <agent> <file>: wait for an empty composer, including when a trust dialog comes first.

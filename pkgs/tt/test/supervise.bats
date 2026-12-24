@@ -430,7 +430,7 @@ submitted() {
     refute_output --partial "Checks fail"
     run tmux capture-pane -p -J -t "$orch"
     refute_output --partial "one ($one)"
-    composer "$one" '❯ Try "fix lint errors"'
+    composer "$one" $'❯ \e[2mmerge #258'
     tick
     eventually shows "$one" "Checks fail on PR #7: test https://ci/1."
 }

@@ -49,10 +49,30 @@ exec -a claude bash -c "while IFS= read -r line; do printf \"%s\\n\" \"\$line\";
     run "$tt" send "$pane" 'look at this'
     assert_failure 4
     assert_output "tt: $pane has a draft in its prompt (its person typing); nothing sent, try again later"
-    composer "$pane" '❯ Try "fix lint errors"'
+    composer "$pane" $'\e[39m❯ \e[2mTry\e[0m \e[2m"write\e[0m \e[2ma\e[0m \e[2mtest"'
     run "$tt" send "$pane" 'look at this'
     assert_success
     eventually shows "$pane" 'look at this'
+}
+
+@test "a prompt showing a suggested next prompt, dim, gets the hand-off; typed text after the marker is a draft" {
+    composer "$pane" $'\e[39m❯ \e[2mmerge #258'
+    run "$tt" send "$pane" 'look at this'
+    assert_success
+    eventually shows "$pane" 'look at this'
+    composer "$pane" $'\e[39m❯ merge #258'
+    run "$tt" send "$pane" 'look at this'
+    assert_failure 4
+}
+
+@test "a starting claude showing dim text in its prompt, a suggestion as when it resumes, gets the hand-off" {
+    shell=$(tmux new-window -d -P -F '#{pane_id}' -t keep: -c "$tmp/app")
+    eventually runs "$shell" bash
+    stub_composer claude $'❯ \e[2mmerge #258\e[0m'
+    run "$tt" send "$shell" 'a long hand-off'
+    assert_output "$shell: started claude"
+    eventually test -f "$tmp/claude.input"
+    assert_equal "$(cat "$tmp/claude.input")" 'a long hand-off'
 }
 
 @test "a blocked agent gets nothing" {
