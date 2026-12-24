@@ -184,6 +184,18 @@ $task: claude → codex (gpt-6.2-sol), takes over now"
     assert_equal "$(grep -c "moved this pane" "$tmp/codex.log")" 1
 }
 
+@test "codex, which runs its start hook only at its first prompt, still holds the pane it took over: switch moves it back" {
+    agent_in "$task" "done"
+    run "$tt" switch codex "$task"
+    assert_output "$task: claude → codex (gpt-6.2-sol), takes over at its next prompt"
+    eventually runs "$task" codex
+    assert_equal "$(tag "$task" @agent)" codex
+    run "$tt" switch claude
+    assert_success
+    assert_line "$task: codex → claude, takes over at its next prompt"
+    eventually claude_ran "$path" "--resume claude-${task#%}"
+}
+
 @test "--fresh doesn't resume the incoming agent's own conversation, and drops a pickup left from before" {
     agent_in "$task"
     "$tt" switch codex "$task"

@@ -73,7 +73,9 @@ pickup() {
 # run_agent <pane> <agent> <prompt> <waiting> <conversations> [how]: starts the agent at the pane's shell prompt on the
 # pane's conversations ($convs), tagging the pane with them. When another agent was on the pane, the pickup ($how:
 # now, limited, later by default; later with a prompt given is now) starts the prompt, or waits in @agent_pickup for
-# the first one; fresh starts a new conversation, with none. The switch's time is kept for the next one.
+# the first one; fresh starts a new conversation, with none. The switch's time is kept for the next one. The pane is
+# tagged with the agent here, not left to its start hook: Codex runs that only at its first prompt, and an untagged
+# pane is no agent's to tt (tt switch would pass it by). Its session stays unset, so the start still claims the pane.
 run_agent() {
     local pane=$1 to=$2 prompt=$3 waiting=$4 how=${6:-later} cur from sc sx tc tx since session transcript now
     local later='' p=(-p -t "$1")
@@ -108,7 +110,7 @@ run_agent() {
             tmux set -u "${p[@]}" @agent_pickup
         fi
     fi
-    tmux set "${p[@]}" @agent_session_claude "$sc" \; set "${p[@]}" @agent_session_codex "$sx" \; \
+    tmux set "${p[@]}" @agent "$to" \; set "${p[@]}" @agent_session_claude "$sc" \; set "${p[@]}" @agent_session_codex "$sx" \; \
         set "${p[@]}" @agent_transcript_claude "$tc" \; set "${p[@]}" @agent_transcript_codex "$tx" \; \
         set "${p[@]}" @agent_switched "${now:-$since}"
     mux_run "$pane" "$(resume_cmd "$to" "$session" "$prompt")"
