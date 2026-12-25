@@ -30,15 +30,19 @@
 #                                      tmux's order), or moves a session in it
 #   tt count                           blocked agents, and asking and finished ones not looked at yet, as a
 #                                      status-line counter; refreshes the pull requests when over a minute old
-#   tt wait                            run by an orchestrator's agent as a background command: blocks until one
-#                                      of its tasks (those it started or last sent work) has something to tell,
-#                                      prints it and exits; the agent starts it again. Facts only: a task asking,
-#                                      out of usage or reporting (tt report), at once; one stopped for a minute,
-#                                      with commits ahead of its base, PR and checks (none, pending, failing with
-#                                      which, passing), unless that's what it last told and no work went to the
-#                                      task since; a stopped task's PR changing; a base that moved, for tasks
-#                                      with an open PR on it; a task blocked over 10 minutes, whose person gets
-#                                      notified too. Exits 3 when no task reports to it
+#   tt wait [--timeout <seconds>]      run by an orchestrator's agent, Claude Code's as a background command: blocks
+#                                      until one of its tasks (those it started or last sent work) has something
+#                                      to tell, prints it and exits; the agent starts it again. Codex runs it in
+#                                      the foreground with --timeout, after which it exits saying nothing came.
+#                                      Facts only: a task asking (not while its person talks to it), out of usage
+#                                      or reporting (tt report), at once; one stopped for a minute, with commits
+#                                      ahead of its base, PR and checks (none, pending, failing with which,
+#                                      passing), unless that's what it last told and no work went to the task
+#                                      since; a stopped task's PR changing; a base that moved, for tasks with an
+#                                      open PR on it; a task blocked over 10 minutes, whose person gets notified
+#                                      too. Exits 3 when no task reports to it. The orchestrator's Stop hook keeps
+#                                      its turn going while tasks report to it and no tt wait runs; tt up gives it
+#                                      a prompt naming its tasks that came back
 #   tt report <text>                   run in a task's pane: a line for its orchestrator's tt wait
 #   tt orch [session [window]]        goes to the session's next orchestrator window after window
 #   tt orch new [dir [client]]         another orchestrator window in the repo's main checkout, the agent in it
@@ -152,7 +156,7 @@ orch)
     esac
     ;;
 count) count ;;
-wait) wait_cmd ;;
+wait) wait_cmd "${@:2}" ;;
 _wait-once) wait_once ;;
 report) report "${2:-}" ;;
 switch)
@@ -172,7 +176,7 @@ _ui-archive) ui_archive "${@:2}" ;;
 _ui-restore) ui_restore "$2" ;;
 _ui-key) ui_key "${@:2}" ;;
 *)
-    sed -n '5,55s/^# \{0,1\}//p' "$0" >&2
+    sed -n '5,59s/^# \{0,1\}//p' "$0" >&2
     exit 2
     ;;
 esac

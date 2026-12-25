@@ -22,6 +22,8 @@ source "${BASH_SOURCE[0]%/*}/alert.sh"
 source "${BASH_SOURCE[0]%/*}/pr.sh"
 # shellcheck source=events.sh
 source "${BASH_SOURCE[0]%/*}/events.sh"
+# shellcheck source=wait.sh
+source "${BASH_SOURCE[0]%/*}/wait.sh"
 
 # start_state <agent> <session> <transcript> <source> <pane's session>: a fresh start claims the pane only when no
 # agent holds it, or it holds the terminal itself (tags a killed agent left behind): claude -p run from inside the
@@ -86,12 +88,14 @@ in_sight() {
 # on stdin), and tags its tmux pane with it. done becomes asking when what the agent said last ends in a question;
 # failed (a turn an API error ended) becomes limited on a rate limit, else blocked on the error. A prompt submitted
 # (working from UserPromptSubmit) gets the pane's pickup (takeover.sh) as context, once: on stdout, as both agents
-# read it.
+# read it. A prompt is told apart as the orchestrator's or its person's (orch_prompted); an orchestrator's turn doesn't
+# end while tasks report to it and no tt wait runs (orch_stop).
 state() {
-    local new=${1:-} agent=${2:-claude} input sid transcript source event err cur cur_state visible=0 said=
+    local new=${1:-} agent=${2:-claude} input sid transcript source event err active cur cur_state visible=0 said=
     input=$(cat)
-    IFS=$us read -r sid transcript source event err < <(jq -r '[.session_id // "", .transcript_path // "",
-        .source // "", .hook_event_name // "", .error // ""] | join("\u001f")' <<<"$input" 2>/dev/null) || true
+    IFS=$us read -r sid transcript source event err active < <(jq -r '[.session_id // "", .transcript_path // "",
+        .source // "", .hook_event_name // "", .error // "", (.stop_hook_active // false | tostring)]
+        | join("\u001f")' <<<"$input" 2>/dev/null) || true
     case $new in
     done)
         said=$(last_said "$input")
@@ -124,6 +128,13 @@ state() {
     else
         ! in_sight || visible=1
         change_state "$agent" "$new" "$sid" "$cur" "$cur_state" "$visible" "$said"
+        # Not for another session's prompt or stop: a claude -p the agent runs.
+        if [ -z "$cur" ] || [ -z "$sid" ] || [ "$cur" = "$sid" ]; then
+            case $new:$event in
+            working:UserPromptSubmit) orch_prompted ;;
+            done:* | asking:*) orch_stop "$agent" "$active" ;;
+            esac
+        fi
         [ "$new" != working ] || [ "$event" != UserPromptSubmit ] || give_pickup "$sid" "$cur"
     fi
 }

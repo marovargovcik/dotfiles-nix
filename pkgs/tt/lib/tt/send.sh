@@ -26,8 +26,8 @@ send() {
         is_shell "$cmd" || die "$pane is running $cmd, not a shell; nothing sent"
         agent=$(start_agent)
         mux_run "$pane" "$(agent_cmd "$cwd" new '' "$agent")"
+        dispatched "$pane" "$handoff"
         mux_handoff "$pane" "$agent" "$handoff"
-        dispatched "$pane"
         echo "$pane: started $agent"
         return
     fi
@@ -38,13 +38,13 @@ send() {
     fi
     case $state in
     working)
+        dispatched "$pane" "$handoff"
         mux_send "$pane" "$handoff"
-        dispatched "$pane"
         echo "$pane: queued (it's working)"
         ;;
     *)
+        dispatched "$pane" "$handoff"
         mux_send "$pane" "$handoff"
-        dispatched "$pane"
         echo "$pane: sent"
         ;;
     esac

@@ -48,9 +48,14 @@ mux_create_project() {
     out=$(mux_new_session -d -P -F "#{session_id}$us#{window_id}$us#{pane_id}" \
         -s "$(mux_session_name "$root")" -n orch -c "$root")
     IFS=$us read -r s w p <<<"$out"
-    tmux set -t "$s" @kind agent \; set -t "$s" @repo "$root" \; set -w -t "$w" @role orchestrator
+    tmux set -t "$s" @kind agent \; set -t "$s" @repo "$root" \; set -w -t "$w" @role orchestrator \; \
+        set -w -t "$w" @orch_id "$(mux_orch_id)"
     echo "$p"
 }
+
+# mux_orch_id: a new orchestrator's id (@orch_id on its window), which its tasks name in @orch. Not its pane: that
+# changes when tt up brings it back, the id is saved with it.
+mux_orch_id() { od -An -N6 -tx1 /dev/urandom | tr -d ' \n'; }
 
 # mux_orchs <session>: its orchestrator windows, in window order.
 mux_orchs() {
@@ -63,7 +68,7 @@ mux_create_orch() {
     local s=$1 root=$2 out w p
     out=$(tmux new-window -d -a -P -F "#{window_id}$us#{pane_id}" -t "$(mux_orchs "$s" | tail -1)" -n orch -c "$root")
     IFS=$us read -r w p <<<"$out"
-    tmux set -w -t "$w" @role orchestrator
+    tmux set -w -t "$w" @role orchestrator \; set -w -t "$w" @orch_id "$(mux_orch_id)"
     echo "$p"
 }
 

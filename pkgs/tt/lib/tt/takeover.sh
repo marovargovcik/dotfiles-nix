@@ -113,5 +113,9 @@ run_agent() {
     tmux set "${p[@]}" @agent "$to" \; set "${p[@]}" @agent_session_claude "$sc" \; set "${p[@]}" @agent_session_codex "$sx" \; \
         set "${p[@]}" @agent_transcript_claude "$tc" \; set "${p[@]}" @agent_transcript_codex "$tx" \; \
         set "${p[@]}" @agent_switched "${now:-$since}"
+    # Carrying on where the other agent was: a task working for its orchestrator (its person not talking to it) still
+    # is, so the prompt counts as the orchestrator's (orch_prompted).
+    [ -z "$prompt" ] || [ "$from" = "$to" ] || [ -z "$(tmux display -p -t "$pane" '#{@orch}')" ] ||
+        [ "$(tmux display -p -t "$pane" '#{@agent_person}')" = 1 ] || tmux set "${p[@]}" @orch_pending 1
     mux_run "$pane" "$(resume_cmd "$to" "$session" "$prompt")"
 }

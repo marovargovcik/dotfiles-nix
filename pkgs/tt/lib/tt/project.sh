@@ -106,8 +106,8 @@ new() {
     add_worktree "$root" "$path" "$branch" "$base"
     agent=$(start_agent)
     pane=$(open_task "$root" "$path" "$(resume_cmd "$agent" '' '')")
+    dispatched "$pane" "$prompt"
     [ -z "$prompt" ] || mux_handoff "$pane" "$agent" "$prompt"
-    dispatched "$pane"
     mux_focus_new "$pane"
     echo "$pane"
 }

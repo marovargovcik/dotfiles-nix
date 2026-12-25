@@ -296,8 +296,8 @@ restore_line() {
     [ -n "$path" ] || die "no archived task on line $n"
     git -C "$repo" worktree add -q "$path" "$branch"
     pane=$(open_task "$repo" "$path" '')
+    dispatched "$pane" "$prompt"
     run_agent "$pane" "$(start_agent)" "$prompt" '' "$session$us$rest"
-    dispatched "$pane"
     log_drop "$n"
     mux_focus_new "$pane"
     echo "$pane"

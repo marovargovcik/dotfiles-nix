@@ -1,15 +1,21 @@
 # shellcheck shell=bash
-# tt wait and tt report: how an orchestrator hears from its tasks. Nothing is typed into its prompt: it runs tt wait
-# as a background command, which blocks until one of its tasks has something to tell, prints that and exits; its
-# agent is woken by the command ending, and starts the next tt wait before it ends its turn. What happens while it
-# isn't waiting stays in the session's event log (events.sh), behind its own place in it, for the next tt wait.
+# tt wait and tt report: how an orchestrator hears from its tasks. Nothing is typed into its prompt: Claude Code runs
+# tt wait as a background command, which blocks until one of its tasks has something to tell, prints that and exits;
+# the agent is woken by the command ending, and starts the next tt wait. Codex, which no command ending wakes, runs
+# it in the foreground with --timeout, again each time it prints that nothing came (wait_how). What happens while it
+# isn't waiting stays in the session's event log (events.sh), behind its own place in it, for the next tt wait. Its
+# Stop hook (orch_stop) won't let its turn end while tasks report to it and no tt wait runs.
 #
-# A task's orchestrator is the one that started it, or last sent it work: @orch on its window, set by dispatched. Only
-# that one hears from it; a task with none, or whose orchestrator is gone, reports to no one. Several orchestrators in
-# a session each read the log from their own place, and take their own tasks' lines.
+# A task's orchestrator is the one that started it, or last sent it work: its @orch names the orchestrator's @orch_id
+# (mux_orch_id), set by dispatched; tt up keeps both. Only that one hears from it; a task with none, or whose
+# orchestrator is gone, reports to no one. Several orchestrators in a session each read the log from their own place,
+# and take their own tasks' lines.
+#
+# A prompt the orchestrator sent a task is marked (@orch_pending, until the task's prompt hook takes it); any other is
+# its person's (@agent_person, orch_prompted): while they talk to it, its questions are theirs, not told.
 #
 # What it tells, facts only, never "done":
-#   a task asking (its question), or out of usage: at once
+#   a task asking (its question), unless its person is talking to it; out of usage: at once
 #   a task's own report (tt report, run in its pane): at once
 #   a task stopped, once it has been for $wt_settle seconds (an agent stops for a second each time a background
 #     subagent finishes): commits ahead of its base, PR, checks (none, pending, failing with which, passing). Not when
@@ -18,8 +24,8 @@
 #   a base that moved, for tasks with an open PR on it, one line per base
 #   a task blocked on a prompt for $wt_blocked_after seconds; its person gets a notification too
 #
-# What it keeps, a directory per orchestrator pane in $wt_root/<session>: pid (the tt wait running), offset (how far
-# into the log), outbox (what it has yet to print), facts.at (when git and gh were last read), and per task, by
+# What it keeps, a directory per orchestrator id in $wt_root/<session>: pid (the tt wait running, and the agent
+# conversation it runs for), offset (how far into the log), outbox (what it has yet to print), facts.at (when git and gh were last read), and per task, by
 # branch: .stop (since when it stopped, and how, until it settles), .blocked (since when, what it asks; then "told"),
 # .told (when it was last told of, and its facts then), .pr (its PR as last known), .base (its base's commit).
 
@@ -38,8 +44,27 @@ wt_settle=${TT_WAIT_SETTLE:-60}
 wt_tick=${TT_WAIT_TICK:-2}
 wt_gh_timeout=30
 
-# wt_dir <session name> <orchestrator pane>: what that orchestrator's tt wait keeps.
-wt_dir() { printf '%s/%s/%s\n' "$wt_root" "${1//\//_}" "${2#%}"; }
+# wt_dir <session name> <orchestrator id>: what that orchestrator's tt wait keeps.
+wt_dir() { printf '%s/%s/%s\n' "$wt_root" "${1//\//_}" "$2"; }
+
+# orch_id <pane>: the orchestrator's id, given one now when its window has none (made before ids were).
+orch_id() {
+    local id
+    id=$(tmux display -p -t "$1" '#{@orch_id}' 2>/dev/null) || return 1
+    if [ -z "$id" ]; then
+        id=$(mux_orch_id)
+        tmux set -w -t "$1" @orch_id "$id"
+    fi
+    printf '%s\n' "$id"
+}
+
+# wait_how <agent>: how that agent runs tt wait.
+wait_how() {
+    case $1 in
+    codex) echo "run tt wait --timeout 300 in the foreground (a 6-minute command timeout), again each time it prints that nothing came" ;;
+    *) echo "start tt wait as a background command (run_in_background)" ;;
+    esac
+}
 
 # wt_key <branch>: the task's files in $dir, a branch as a file name.
 wt_key() { printf '%s/%s\n' "$dir" "${1//\//%}"; }
@@ -47,11 +72,15 @@ wt_key() { printf '%s/%s\n' "$dir" "${1//\//%}"; }
 # wt_out <line>: a line for the orchestrator, printed when the tick ends.
 wt_out() { printf '%s\n' "$1" >>"$dir/outbox"; }
 
-# wt_running: whether a tt wait runs for the orchestrator ($dir); prints its pid.
+# wt_conv: the conversation in the orchestrator's pane ($me).
+wt_conv() { tmux display -p -t "$me" '#{@agent_session}' 2>/dev/null; }
+
+# wt_running: whether a tt wait runs for the orchestrator ($dir), for the conversation in its pane now: one left from
+# an agent since gone wakes no one; prints its pid.
 wt_running() {
-    local pid
-    read -r pid 2>/dev/null <"$dir/pid" || return 1
-    kill -0 "$pid" 2>/dev/null && echo "$pid"
+    local pid conv
+    IFS=$us read -r pid conv 2>/dev/null <"$dir/pid" || return 1
+    kill -0 "$pid" 2>/dev/null && [ "$conv" = "$(wt_conv)" ] && echo "$pid"
 }
 
 # wt_init: a first look starts at the log's end: what happened before the orchestrator sent work isn't its.
@@ -62,8 +91,8 @@ wt_init() {
     if [ -f "$log" ]; then wc -c <"$log" | tr -d ' ' >"$dir/offset"; else echo 0 >"$dir/offset"; fi
 }
 
-# wt_mine <task pane>: whether the task reports to this orchestrator ($me).
-wt_mine() { [ "$(tmux display -p -t "$1" '#{@orch}' 2>/dev/null)" = "$me" ]; }
+# wt_mine <task pane>: whether the task reports to this orchestrator ($oid).
+wt_mine() { [ "$(tmux display -p -t "$1" '#{@orch}' 2>/dev/null)" = "$oid" ]; }
 
 # wt_base <path> <branch> <root>: the task's base: what tt new recorded, else the repo's default branch.
 wt_base() {
@@ -151,7 +180,11 @@ wt_tell() {
     key=$(wt_key "$branch")
     [ "$pr" = '?' ] || wt_summary >"$key.pr"
     case $kind in
-    asks) wt_out "$branch ($pane) asks: $text [$(wt_describe)]" ;;
+    asks)
+        # Its person's question, in their own talk with it.
+        [ "$(tmux display -p -t "$pane" '#{@agent_person}' 2>/dev/null)" != 1 ] || return 0
+        wt_out "$branch ($pane) asks: $text [$(wt_describe)]"
+        ;;
     reports) wt_out "$branch ($pane) reports: $text [$(wt_describe)]" ;;
     stopped)
         IFS=$us read -r told_at told 2>/dev/null <"$key.told" || told_at=0 told=
@@ -306,8 +339,8 @@ wt_tasks() {
     return 1
 }
 
-# wt_setup: the orchestrator ($TMUX_PANE) into me, its session into s, sname and root, its directory into dir; dies
-# outside an orchestrator window.
+# wt_setup: the orchestrator ($TMUX_PANE) into me and oid, its session into s, sname and root, its directory into dir;
+# dies outside an orchestrator window.
 wt_setup() {
     local role
     me=${TMUX_PANE:-}
@@ -315,7 +348,8 @@ wt_setup() {
     IFS=$us read -r s sname root role < <(tmux display -p -t "$me" \
         "#{session_id}$us#{session_name}$us#{@repo}$us#{@role}" 2>/dev/null) || die "no pane $me"
     [ "$role" = orchestrator ] || die "tt wait is for an orchestrator; $me isn't in an orchestrator window"
-    dir=$(wt_dir "$sname" "$me")
+    oid=$(orch_id "$me")
+    dir=$(wt_dir "$sname" "$oid")
     mkdir -p "$dir"
     wt_init
 }
@@ -329,31 +363,48 @@ wait_tick() {
     wt_flush
 }
 
-# wait_cmd: blocks until one of the orchestrator's tasks has something to tell, prints it, exits. Exits 3 when no task
-# reports to it. One at a time per orchestrator: another one says so and exits.
+# wait_cmd [--timeout <seconds>]: blocks until one of the orchestrator's tasks has something to tell, prints it, exits.
+# Exits 3 when no task reports to it; with --timeout, 0 once that long passed with nothing. One at a time per
+# orchestrator: another one says so and exits. It ends, saying nothing, once its pane holds another conversation or
+# none: no one is left to read it.
 wait_cmd() {
-    local me s sname root dir pid
+    local me oid s sname root dir pid conv timeout='' end=''
+    case $#:${1:-} in
+    0:) ;;
+    2:--timeout)
+        [[ $2 =~ ^[0-9]+$ ]] || die "usage: tt wait [--timeout <seconds>]"
+        timeout=$2
+        ;;
+    *) die "usage: tt wait [--timeout <seconds>]" ;;
+    esac
     wt_setup
     if pid=$(wt_running); then
         echo "tt wait already runs for $me (pid $pid); it reports when there's something"
         return 0
     fi
-    echo $$ >"$dir/pid"
+    conv=$(wt_conv)
+    printf '%s%s%s\n' "$$" "$us" "$conv" >"$dir/pid"
     # shellcheck disable=SC2064 # $dir now: it's local, gone by the time the script exits
     trap "rm -f $(printf %q "$dir/pid")" EXIT
     trap 'exit 0' INT TERM
+    [ -z "$timeout" ] || end=$(($(date +%s) + timeout))
     while ! wait_tick; do
         if ! wt_tasks; then
             echo "no task reports to $me; nothing to wait for"
             return 3
         fi
+        if [ -n "$end" ] && [ "$(date +%s)" -ge "$end" ]; then
+            echo "nothing came in ${timeout}s; run tt wait again"
+            return 0
+        fi
+        [ "$(wt_conv)" = "$conv" ] || return 0
         sleep "$wt_tick"
     done
 }
 
 # wait_once: one pass of tt wait, for the tests.
 wait_once() {
-    local me s sname root dir
+    local me oid s sname root dir
     wt_setup
     wait_tick || true
 }
@@ -369,19 +420,53 @@ report() {
     log_event "${agent:-agent}" report "$text"
 }
 
-# dispatched <pane>: tt new, restore and send, once they've handed the pane work. From an orchestrator's agent, a pane
-# of its own session reports to it from now on (@orch on its window), its work sent now (@orch_sent). Without a
-# tt wait running for that orchestrator, it says how to hear from the pane.
+# dispatched <pane> [prompt]: tt new, restore and send, just before they hand the pane work. From an orchestrator's
+# agent, a pane of its own session reports to it from now on (@orch on its window), its work sent now (@orch_sent),
+# and a prompt given is the orchestrator's (@orch_pending, for orch_prompted). Without a tt wait running for that
+# orchestrator, it says how to hear from the pane.
 dispatched() {
-    local me=${TMUX_PANE:-} s sname role agent dir
+    local me=${TMUX_PANE:-} s sname role agent oid dir
     [ -n "$me" ] && [ "$1" != "$me" ] || return 0
     IFS=$us read -r s sname role agent < <(tmux display -p -t "$me" \
         "#{session_id}$us#{session_name}$us#{@role}$us#{?$live,#{@agent},}" 2>/dev/null) || return 0
     [ "$role" = orchestrator ] && [ -n "$agent" ] || return 0
     [ "$(tmux display -p -t "$1" '#{session_id}')" = "$s" ] || return 0
-    tmux set -w -t "$1" @orch "$me" \; set -w -t "$1" @orch_sent "$(date +%s)"
-    dir=$(wt_dir "$sname" "$me")
+    oid=$(orch_id "$me")
+    tmux set -w -t "$1" @orch "$oid" \; set -w -t "$1" @orch_sent "$(date +%s)"
+    [ -z "${2:-}" ] || tmux set -p -t "$1" @orch_pending 1
+    dir=$(wt_dir "$sname" "$oid")
     mkdir -p "$dir"
     wt_init
-    wt_running >/dev/null || echo "tt: $1 reports to $me; run tt wait in the background to hear from it" >&2
+    wt_running >/dev/null || echo "tt: $1 reports to $me; to hear from it, $(wait_how "$agent")" >&2
+}
+
+# orch_prompted: tt state's part when a prompt is submitted in $TMUX_PANE: the orchestrator's (@orch_pending, taken
+# now), or, in a task an orchestrator has sent work, its person's (@agent_person) until the orchestrator sends again.
+orch_prompted() {
+    local pending orch
+    IFS=$us read -r pending orch < <(tmux display -p -t "$TMUX_PANE" "#{@orch_pending}$us#{@orch}") || return 0
+    if [ -n "$pending" ]; then
+        tmux set -pu -t "$TMUX_PANE" @orch_pending \; set -pu -t "$TMUX_PANE" @agent_person
+    elif [ -n "$orch" ]; then
+        tmux set -p -t "$TMUX_PANE" @agent_person 1
+    fi
+}
+
+# orch_stop <agent> <stop_hook_active>: tt state's part when an orchestrator's turn ends: while tasks report to it and
+# no tt wait runs (one just started gets a second to say so), its Stop hook blocks the stop, with what to run. Once a
+# turn: one the hook already carried on (stop_hook_active) ends.
+orch_stop() {
+    local agent=$1 me=$TMUX_PANE s sname role oid dir i
+    [ "$2" != true ] || return 0
+    IFS=$us read -r s sname role oid < <(tmux display -p -t "$me" \
+        "#{session_id}$us#{session_name}$us#{@role}$us#{@orch_id}" 2>/dev/null) || return 0
+    [ "$role" = orchestrator ] && [ -n "$oid" ] || return 0
+    wt_tasks || return 0
+    dir=$(wt_dir "$sname" "$oid")
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        ! wt_running >/dev/null || return 0
+        [ "$i" = 10 ] || sleep 0.1
+    done
+    jq -n --arg r "Tasks report to you and no tt wait runs for you: $(wait_how "$agent") before you end your turn." \
+        '{decision: "block", reason: $r}'
 }

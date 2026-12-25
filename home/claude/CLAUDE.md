@@ -41,14 +41,18 @@ hand-off says an orchestrator started it and that the session runs unattended. A
 to the project's definition of done without stopping for the user, and records review findings, and calls made without
 certainty, where the project says.
 
-It hears from its tasks through `tt wait`, which it runs as a background command (`run_in_background`): it blocks
-until a task the orchestrator started or last sent work has something to tell (a question, a report, stopped with its
-commits, pull request and checks, a PR that changed, a base that moved, blocked on a prompt, out of usage), prints it
-and exits, which wakes the orchestrator. Before ending any turn while tasks run, the orchestrator makes sure one
-`tt wait` is running (a second one just says one runs); it exits 3 once no task reports to it. It never polls a task
-with `tt read` or a loop; it reads a pane only to answer what `tt wait` told. It answers asking tasks with `tt send`.
-The user may type into any task, or the orchestrator, at any time; that doesn't stop it. `tt send` exits 4 while the
-pane's prompt holds the user's draft: nothing was sent; send it again after the next `tt wait`.
+It hears from its tasks through `tt wait`: it blocks until a task the orchestrator started or last sent work has
+something to tell (a question, a report, stopped with its commits, pull request and checks, a PR that changed, a base
+that moved, blocked on a prompt, out of usage), prints it and exits. Claude Code runs it as a background command
+(`run_in_background`), which wakes it on exit; Codex runs `tt wait --timeout 300` in the foreground with a 6-minute
+command timeout, again each time it prints that nothing came. Before ending any turn while tasks run, the orchestrator
+makes sure one `tt wait` is running (a second one just says one runs); its Stop hook refuses the stop otherwise. It
+exits 3 once no task reports to it. It never polls a task with `tt read` or a loop; it reads a pane only to answer
+what `tt wait` told. It answers asking tasks with `tt send`. A prompt starting "tt up:" means tmux came back after a
+restart: its tasks were resumed but stopped where they were; it sends them on. The user may type into any task, or the
+orchestrator, at any time; that doesn't stop it, and a task's questions to the user aren't the orchestrator's to
+answer (`tt wait` leaves them out). `tt send` exits 4 while the pane's prompt holds the user's draft: nothing was
+sent; send it again after the next `tt wait`.
 
 A worker in a task an orchestrator started ends each piece of work, and each question, with `tt report "<one line>"`
 (what's done, the PR, or the question), then stops.

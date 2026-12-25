@@ -24,14 +24,39 @@ restart() {
     : >"$tmp/claude.log"
 }
 
-@test "save records each agent pane: session, kind, repo, role, task, directory, window name, conversations" {
+@test "save records each agent pane: session, kind, repo, role, task, directory, window name, conversations, orchestrator" {
     agent_in "$orch"
     agent_in "$task"
     tmux new-window -d -t keep: -n notes
     o=claude-${orch#%} t=claude-${task#%}
     run cat "$open"
-    assert_output "$(printf '%s\t' app agent "$tmp/app" orchestrator '' "$tmp/app" orch "$o" claude "$o" '' "$tmp/t/$o" '')
-$(printf '%s\t' app agent "$tmp/app" '' task "$TT_WORKTREES/app/task" task "$t" claude "$t" '' "$tmp/t/$t" '')"
+    assert_output "$(printf '%s\t' app agent "$tmp/app" orchestrator '' "$tmp/app" orch "$o" claude "$o" '' "$tmp/t/$o" '' '' "$(tag "$orch" @orch_id)")
+$(printf '%s\t' app agent "$tmp/app" '' task "$TT_WORKTREES/app/task" task "$t" claude "$t" '' "$tmp/t/$t" '' '' '')"
+}
+
+@test "up brings back an orchestrator's id and the tasks reporting to it, and tells it which came back" {
+    agent_in "$orch"
+    agent_in "$task" working
+    TMUX_PANE=$orch "$tt" send "$task" "go" >/dev/null 2>&1
+    printf '{"session_id": "claude-%s"}' "${task#%}" | TMUX_PANE=$task "$tt" state "done"
+    id=$(tag "$orch" @orch_id)
+    restart
+    "$tt" up </dev/null
+    assert_equal "$(tmux display -p -t app:0 '#{@orch_id}')" "$id"
+    assert_equal "$(tag "$(window_of "$TT_WORKTREES/app/task")" @orch)" "$id"
+    eventually prompted claude "$tmp/app" "tt up: tmux came back"
+    prompted claude "$tmp/app" "conversation: task. One that was working stopped there"
+    prompted claude "$tmp/app" "Then start tt wait as a background command"
+    run grep -F "$TT_WORKTREES/app/task$(printf '\t')" "$tmp/claude.log"
+    refute_output --partial "tt up:"
+}
+
+@test "up gives no prompt to an orchestrator no task reports to" {
+    agent_in "$orch"
+    agent_in "$task"
+    restart
+    "$tt" up </dev/null
+    eventually claude_ran "$tmp/app" "--resume claude-${orch#%}"
 }
 
 @test "up brings back the project session, its orchestrator and its tasks, each resuming its conversation" {
