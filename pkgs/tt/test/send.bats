@@ -75,6 +75,30 @@ exec -a claude bash -c "while IFS= read -r line; do printf \"%s\\n\" \"\$line\";
     assert_equal "$(cat "$tmp/claude.input")" 'a long hand-off'
 }
 
+@test "a prompt holding the pane's own hand-off, never submitted, gets it submitted, then the hand-off given" {
+    shell=$(tmux new-window -d -P -F '#{pane_id}' -t keep: -c "$tmp/app")
+    eventually runs "$shell" bash
+    stub_composer claude '❯ ' 1
+    hook_on_submit
+    tmux send-keys -t "$shell" claude Enter
+    agent_in "$shell"
+    # Its prompt drawn, once it takes pastes in.
+    eventually shows "$shell" '❯'
+    printf 'fix the login\nand its tests' >"$tmp/handoff"
+    tmux set -p -t "$shell" @tt_handoff "$tmp/handoff"
+    tmux load-buffer -b h "$tmp/handoff" \; paste-buffer -r -p -d -b h -t "$shell"
+    eventually shows "$shell" '❯ fix the login'
+    run "$tt" send "$shell" 'look at this'
+    assert_success
+    assert_output "$shell: submitted the hand-off that sat unsent in its prompt
+$shell: queued (it's working)"
+    assert_equal "$(cat "$tmp/claude.input")" $'fix the login\nand its tests'
+    eventually test -f "$tmp/claude.input.2"
+    assert_equal "$(cat "$tmp/claude.input.2")" 'look at this'
+    assert_equal "$(tag "$shell" @tt_handoff)" ''
+    [ ! -e "$tmp/handoff" ]
+}
+
 @test "a blocked agent gets nothing" {
     agent_in "$pane" blocked
     run "$tt" send "$pane" 'and this'

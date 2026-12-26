@@ -129,15 +129,13 @@ mux_input_row() {
 }
 
 # mux_first_prompt <pane> <agent> <file>: wait for an empty composer, including when a trust dialog comes first.
-# Paste once, give the TUI time to process it, then submit once. Its hook confirms the submission.
+# Paste once, give the TUI time to process it, then submit it (mux_submit_paste).
 mux_first_prompt() {
-    local pane=$1 agent=$2 file=$3 row i ready marker screen draft first buffer=${3##*/}
+    local pane=$1 agent=$2 file=$3 row i ready buffer=${3##*/}
     case $agent in
-    claude) marker=❯ ready=$claude_empty ;;
-    codex) marker=› ready='^› Ask Codex to do anything[[:space:]]*$' ;;
+    claude) ready=$claude_empty ;;
+    codex) ready='^› Ask Codex to do anything[[:space:]]*$' ;;
     esac
-    first=$(head -c 64 "$file")
-    first=${first%%$'\n'*}
     local live_input="#{&&:#{==:#{pane_current_command},$agent},#{bracket_paste_flag}}"
     for ((i = 0; i < 120; i++)); do
         row=$(mux_input_row "$pane" "$agent") && [[ $row =~ $ready ]] && break
@@ -151,22 +149,62 @@ mux_first_prompt() {
         "paste-buffer -r -p -d -b $buffer -t $pane" "delete-buffer -b $buffer" || return 1
     sleep 1
     row=$(mux_input_row "$pane" "$agent") && [[ ! $row =~ $ready ]] || return 1
-    screen=$(tmux capture-pane -J -p -t "$pane") || return 1
+    mux_shows_paste "$pane" "$agent" "$file" || return 1
+    mux_submit_paste "$pane" "$agent" "$file" 30
+}
+
+# mux_shows_paste <pane> <agent> <file>: whether the agent's composer holds the file pasted: the text after the
+# screen's last composer marker starts with Claude's [Pasted…] placeholder, or with the file's first line.
+mux_shows_paste() {
+    local marker screen draft first
+    case $2 in
+    claude) marker=❯ ;;
+    codex) marker=› ;;
+    *) return 1 ;;
+    esac
+    first=$(head -c 64 "$3") && [ -n "$first" ] || return 1
+    first=${first%%$'\n'*}
+    screen=$(tmux capture-pane -J -p -t "$1") || return 1
     draft=$'\n'$screen
     [[ $draft == *$'\n'"$marker"* ]] || return 1
     draft=${draft##*$'\n'"$marker"}
     draft=${draft#?} # The space (nonbreaking in Claude) after the composer marker.
-    [[ $draft == '[Pasted'* || $draft == "$first"* ]] || return 1
-    tmux if-shell -F -t "$pane" "$live_input" "send-keys -t $pane Enter" || return 1
+    [[ $draft == '[Pasted'* || $draft == "$first"* ]]
+}
 
-    for ((i = 0; i < 30; i++)); do
+# mux_submit_paste <pane> <agent> <file> <seconds>: submits the file pasted in the agent's composer with Enter, and
+# waits that long for its hook to confirm a prompt taken. Every 3 seconds, while the composer still holds the paste,
+# Enter again: a TUI still taking a long paste in, under load, drops the Enter.
+mux_submit_paste() {
+    local pane=$1 agent=$2 file=$3 i row
+    local live_input="#{&&:#{==:#{pane_current_command},$agent},#{bracket_paste_flag}}"
+    tmux if-shell -F -t "$pane" "$live_input" "send-keys -t $pane Enter" || return 1
+    for ((i = 1; i <= $4; i++)); do
+        sleep 1
         row=$(tmux display -p -t "$pane" '#{@agent}:#{@agent_state}') || return 1
         case $row in
         "$agent":working | "$agent":done | "$agent":asking | "$agent":blocked | "$agent":limited) return 0 ;;
         esac
-        sleep 1
+        if ((i % 3 == 0)) && mux_shows_paste "$pane" "$agent" "$file"; then
+            tmux if-shell -F -t "$pane" "$live_input" "send-keys -t $pane Enter" || return 1
+        fi
     done
     return 1
+}
+
+# mux_pending_handoff <pane> <agent>: the pane's hand-off file (@tt_handoff), while its agent's composer still holds
+# it pasted, unsubmitted.
+mux_pending_handoff() {
+    local file
+    file=$(tmux show -pqv -t "$1" @tt_handoff) && [ -f "$file" ] || return 1
+    mux_shows_paste "$1" "$2" "$file" || return 1
+    printf '%s\n' "$file"
+}
+
+# mux_handoff_taken <pane> <file>: the agent took its hand-off: the file and the tag go.
+mux_handoff_taken() {
+    rm -f "$2"
+    tmux set -pu -t "$1" @tt_handoff
 }
 
 # mux_handoff <pane> <agent> <prompt>: gives a just-started agent its first prompt by pasting it in, in the background,
@@ -186,8 +224,7 @@ mux_handoff() {
 # mux_deliver_handoff <pane> <agent> <file>: the background job started by tmux.
 mux_deliver_handoff() {
     if mux_first_prompt "$1" "$2" "$3"; then
-        rm -f "$3"
-        tmux set -pu -t "$1" @tt_handoff
+        mux_handoff_taken "$1" "$3"
     else
         tmux display-message -t "$1" "tt: delivery to $1 unconfirmed. Hand-off saved in $3"
     fi

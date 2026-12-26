@@ -77,10 +77,7 @@ starts_in() {
 }
 
 # stub <tool> [script]: a stand-in for the tool that runs the script, such as `exit 1`.
-stub() {
-    printf '#!/usr/bin/env bash\n%s\n' "${2:-}" >"$tmp/bin/$1"
-    chmod +x "$tmp/bin/$1"
-}
+stub() { stub_script "$tmp/bin/$1" "${2:-}"; }
 
 # stub_claude: a claude that logs its directory and arguments (a prompt's lines joined) to $tmp/claude.log, then shows
 # what's pasted into it under the name claude, which is what tmux sees the pane run. A read loop rather than cat: a
@@ -116,14 +113,15 @@ stub_fzf() { stub fzf 'cat >/dev/null; exit 130'; }
 # find_rows: tt ui's find rows without their codes.
 find_rows() { "$tt" _ui-rows find | cut -f1,3-; }
 
-# stub_composer <agent> <screen>: an agent whose TUI shows the screen, waits for a bracketed paste and a separate
-# Enter, then records the bytes submitted in $tmp/<agent>.input.
+# stub_composer <agent> <screen> [dropped]: an agent whose TUI shows the screen, waits for a bracketed paste and a
+# separate Enter, dropping the first <dropped> Enters, then records the bytes submitted in $tmp/<agent>.input (the
+# next submissions in .input.2, .input.3, ...), runs $tmp/on-submit if there is one, and shows its prompt empty again.
 stub_composer() {
     local agent=$1 prompt=$2
     stub "$agent" "printf '%s\t%s\n' \"\$PWD\" \"\$*\" >>'$tmp/$agent.args'
-exec -a '$agent' bash '$tmp/composer.sh' '$prompt' '$tmp/$agent.input'"
+exec -a '$agent' bash '$tmp/composer.sh' '$prompt' '$tmp/$agent.input' '${3:-0}' '$tmp/on-submit'"
     cat >"$tmp/composer.sh" <<'BASH'
-prompt=$1 dest=$2
+prompt=$1 dest=$2 dropped=$3 hook=$4 n=1
 export LC_ALL=C
 # key: the next byte typed. Not read -n, which turns a typed \r into \n.
 key() {
@@ -134,19 +132,28 @@ stty raw -echo
 # From the line's start, as a TUI draws its screen whole: a shell's prompt can still be on it, when the command
 # was typed ahead of it.
 printf '\r\e[K\e[?2004h%s\r\e[2C' "$prompt"
-data=
-while [[ $data != *$'\e[201~' ]]; do
+while :; do
+    data=
+    while [[ $data != *$'\e[201~' ]]; do
+        key
+        data+=$byte
+    done
+    [[ $data == $'\e[200~'* ]] || exit 1
+    body=${data#$'\e[200~'}
+    body=${body%$'\e[201~'}
+    printf '\r\e[K%s %s' "${prompt%% *}" "$body"
     key
-    data+=$byte
+    [[ $byte == $'\r' ]] || exit 1
+    while ((dropped > 0)); do
+        dropped=$((dropped - 1))
+        key
+        [[ $byte == $'\r' ]] || exit 1
+    done
+    if ((n == 1)); then printf '%s' "$body" >"$dest"; else printf '%s' "$body" >"$dest.$n"; fi
+    n=$((n + 1))
+    [ ! -x "$hook" ] || "$hook"
+    printf '\r\e[K%s' "${prompt%% *} "
 done
-[[ $data == $'\e[200~'* ]] || exit 1
-body=${data#$'\e[200~'}
-body=${body%$'\e[201~'}
-printf '\r\e[K%s %s' "${prompt%% *}" "$body"
-key
-[[ $byte == $'\r' ]] || exit 1
-printf '%s' "$body" >"$dest"
-key
 BASH
 }
 
@@ -165,13 +172,31 @@ git_repo() {
 }
 
 # eventually <command...>: retries the command for up to five seconds, for what panes do in their own time.
-eventually() {
-    local i
-    for ((i = 0; i < 50; i++)); do
+eventually() { within 5 "$@"; }
+
+# within <seconds> <command...>: retries the command for up to that long.
+within() {
+    local i n=$(($1 * 10))
+    shift
+    for ((i = 0; i < n; i++)); do
         "$@" 2>/dev/null && return 0
         sleep 0.1
     done
     "$@"
+}
+
+# hook_on_submit: stub_composer's agent tells tt of each prompt submitted, as its UserPromptSubmit hook does, as the
+# session agent_in gives the pane.
+hook_on_submit() {
+    # shellcheck disable=SC2016 # expanded by the hook
+    stub_script "$tmp/on-submit" 'printf "{\"session_id\": \"claude-%s\", \"hook_event_name\": \"UserPromptSubmit\"}" \
+    "${TMUX_PANE#%}" | "'"$tt"'" state working >/dev/null 2>&1'
+}
+
+# stub_script <path> <script>: an executable script there.
+stub_script() {
+    printf '#!/usr/bin/env bash\n%s\n' "$2" >"$1"
+    chmod +x "$1"
 }
 
 # shows <pane> <text>: whether the pane shows the text.

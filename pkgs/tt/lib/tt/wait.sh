@@ -23,11 +23,14 @@
 #   a stopped task's PR changing (checks, merged), read with git and gh every $wt_facts_every seconds
 #   a base that moved, for tasks with an open PR on it, one line per base
 #   a task blocked on a prompt for $wt_blocked_after seconds; its person gets a notification too
+#   a task that hasn't taken the work sent it $wt_untaken_after seconds ago, and isn't working, once per sending; with
+#     its hand-off never submitted, that tt send submits it
 #
 # What it keeps, a directory per orchestrator id in $wt_root/<session>: pid (the tt wait running, and the agent
 # conversation it runs for), offset (how far into the log), outbox (what it has yet to print), facts.at (when git and gh were last read), and per task, by
 # branch: .stop (since when it stopped, and how, until it settles), .blocked (since when, what it asks; then "told"),
-# .told (when it was last told of, and its facts then), .pr (its PR as last known), .base (its base's commit).
+# .told (when it was last told of, and its facts then), .pr (its PR as last known), .base (its base's commit),
+# .active (its last line in the log), .untaken (the sending it was told it hasn't taken).
 
 [ -z "${tt_lib_wait:-}" ] || return 0
 tt_lib_wait=1
@@ -41,6 +44,7 @@ wt_root=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/tt/wait
 wt_blocked_after=${TT_WAIT_BLOCKED:-600}
 wt_facts_every=${TT_WAIT_FACTS:-180}
 wt_settle=${TT_WAIT_SETTLE:-60}
+wt_untaken_after=${TT_WAIT_UNTAKEN:-180}
 wt_tick=${TT_WAIT_TICK:-2}
 wt_gh_timeout=30
 
@@ -217,13 +221,15 @@ wt_events() {
 }
 
 # wt_read: acts on what the log says since the last tick, for this orchestrator's tasks. A stop (done, or asking) is
-# noted, not told: wt_settled tells it. Out of usage, and a report, are told at once.
+# noted, not told: wt_settled tells it. Out of usage, and a report, are told at once. Any line is the task at work
+# (.active, for wt_untaken).
 wt_read() {
     local t pane branch agent state asked key
     while IFS=$us read -r t pane branch agent state asked; do
         [ -n "$branch" ] || continue
         wt_mine "$pane" || continue
         key=$(wt_key "$branch")
+        echo "$t" >"$key.active"
         case $state in
         blocked) [ -f "$key.blocked" ] || printf '%s%s%s%s%s\n' "$t" "$us" "$pane" "$us" "$asked" >"$key.blocked" ;;
         asking | "done")
@@ -277,6 +283,31 @@ wt_blocked() {
         printf '%s%s%s%s%s%stold\n' "$t" "$us" "$pane" "$us" "$asked" "$us" >"$f"
         wt_out "$branch ($pane) has been blocked $(((now - t) / 60)) min on a prompt only its person can answer ($asked); they were notified"
     done
+}
+
+# wt_untaken: a task sent work $wt_untaken_after seconds ago that hasn't taken it (@orch_pending still set, no state
+# change since @orch_sent) and isn't working is told, once per sending: its agent never started on it (an Enter the
+# TUI dropped, a trust dialog, a crash). With its hand-off (@tt_handoff) still in its prompt, tt send submits that.
+wt_untaken() {
+    local now pane branch pending sent handoff state key active told line
+    now=$(date +%s)
+    while IFS=$us read -r pane branch pending sent handoff state; do
+        [ -n "$branch" ] && [ "$pending" = 1 ] && [[ $sent =~ ^[0-9]+$ ]] || continue
+        [ $((now - sent)) -ge "$wt_untaken_after" ] || continue
+        case $state in working | blocked | limited) continue ;; esac
+        wt_mine "$pane" || continue
+        key=$(wt_key "$branch")
+        read -r active 2>/dev/null <"$key.active" || active=0
+        [ "$active" -lt "$sent" ] || continue
+        read -r told 2>/dev/null <"$key.untaken" || told=
+        [ "$told" != "$sent" ] || continue
+        echo "$sent" >"$key.untaken"
+        line="$branch ($pane) hasn't taken the work sent it $(((now - sent) / 60)) min ago"
+        [ -z "$handoff" ] || [ ! -f "$handoff" ] ||
+            line+="; its hand-off was never submitted: if its prompt holds it, tt send $pane <text> submits it, then the text"
+        wt_out "$line"
+    done < <(tmux list-panes -s -t "$s" -F "$(formats '#{pane_id}' '#{@task}' '#{@orch_pending}' '#{@orch_sent}' \
+        '#{@tt_handoff}' "$live_state")" | fields)
 }
 
 # wt_poll: every $wt_facts_every seconds, git and gh for each of the orchestrator's tasks. The first look at a task
@@ -359,6 +390,7 @@ wait_tick() {
     wt_read
     wt_settled
     wt_blocked
+    wt_untaken
     wt_poll
     wt_flush
 }

@@ -25,6 +25,8 @@
 #                                      reached (Claude Code's sandbox denies its socket)
 #   tt send <pane> <hand-off>          prompts the pane's agent, or starts one there; refuses a blocked pane,
 #                                      and one whose prompt holds its person's draft (exit 4: try again later)
+#                                      A prompt holding its own hand-off, never submitted, isn't a draft: that
+#                                      goes first, then this one
 #   tt read <pane> [lines]             what the pane shows, plus its scrollback
 #   tt order [<session> <up|down>]     the order tt ui's find lists sessions in (saved by name, the rest after in
 #                                      tmux's order), or moves a session in it
@@ -39,7 +41,8 @@
 #                                      ahead of its base, PR and checks (none, pending, failing with which,
 #                                      passing), unless that's what it last told and no work went to the task
 #                                      since; a stopped task's PR changing; a base that moved, for tasks with an
-#                                      open PR on it; a task blocked over 10 minutes, whose person gets notified
+#                                      open PR on it; a task that hasn't taken the work sent it 3 minutes ago;
+#                                      a task blocked over 10 minutes, whose person gets notified
 #                                      too. Exits 3 when no task reports to it. The orchestrator's Stop hook keeps
 #                                      its turn going while tasks report to it and no tt wait runs; tt up gives it
 #                                      a prompt naming its tasks that came back

@@ -66,6 +66,19 @@ exec "'"$tmp"'/codex-composer" "$@"'
     [ ! -e "$tmp/claude.log" ]
 }
 
+@test "an Enter the agent drops while it takes the paste in is sent again, until its hook confirms the prompt" {
+    stub_composer claude '❯ ' 1
+    hook_on_submit
+    run "$tt" new -p 'fix the login' feat/login </dev/null
+    assert_success
+    saved=$(tag "$output" @tt_handoff)
+    within 15 test -f "$tmp/claude.input"
+    assert_equal "$(cat "$tmp/claude.input")" 'fix the login'
+    eventually test ! -e "$saved"
+    assert_equal "$(tag "$output" @tt_handoff)" ""
+    assert_equal "$(tag "$output" @agent_state)" working
+}
+
 @test "a trust dialog keeps the hand-off pending" {
     provider codex
     stub_composer codex '› 1. Trust and continue'

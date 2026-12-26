@@ -14,9 +14,10 @@ source "${BASH_SOURCE[0]%/*}/agent.sh"
 # refuses a pane waiting on its person in a prompt (blocked), or running anything else. One that asks a question in
 # its text (asking) takes the hand-off as its answer, like a done one. A composer holding its person's draft gets
 # nothing either, exit 4: the paste would join the draft and submit it. Sent again later, it goes through once they've
-# submitted or cleared it.
+# submitted or cleared it. A composer holding the pane's own hand-off, pasted by tt and never submitted
+# (mux_pending_handoff), isn't a draft: that's submitted first, then the hand-off given queued after it.
 send() {
-    local pane=${1:-} handoff=${2:-} info agent state cmd cwd
+    local pane=${1:-} handoff=${2:-} info agent state cmd cwd file
     [ -n "$pane" ] && [ -n "$handoff" ] || die "send needs a pane and a hand-off"
     info=$(tmux display -p -t "$pane" "#{@agent}$us#{@agent_state}$us#{pane_current_command}$us#{pane_current_path}" \
         2>/dev/null) || die "no pane $pane"
@@ -32,6 +33,15 @@ send() {
         return
     fi
     [ "$state" != blocked ] || die "$pane is waiting on you; nothing sent"
+    if file=$(mux_pending_handoff "$pane" "$agent"); then
+        if ! mux_submit_paste "$pane" "$agent" "$file" 10; then
+            echo "tt: $pane's hand-off sits unsent in its prompt and Enter didn't submit it; nothing sent, try again later" >&2
+            exit 4
+        fi
+        mux_handoff_taken "$pane" "$file"
+        echo "$pane: submitted the hand-off that sat unsent in its prompt"
+        state=working
+    fi
     if mux_draft "$pane" "$agent"; then
         echo "tt: $pane has a draft in its prompt (its person typing); nothing sent, try again later" >&2
         exit 4

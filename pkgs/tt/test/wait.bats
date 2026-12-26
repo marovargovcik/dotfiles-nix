@@ -195,6 +195,27 @@ Should the cache be per user?'
     assert_output ""
 }
 
+@test "a task that hasn't taken the work sent it past the limit is told once; with its hand-off unsent, how to send it" {
+    # Its claude never shows a prompt: the hand-off stays unsent.
+    TMUX_PANE=$orch "$tt" new -p 'fix it' three </dev/null >/dev/null 2>&1
+    three=$(pane_of "$TT_WORKTREES/app/three")
+    # Stopped without a word to its hooks since: the prompt never reached it.
+    tmux set -p -t "$two" @agent_state "done"
+    to "$one" "done"
+    TT_WAIT_UNTAKEN=600 run tick
+    assert_output "one ($one) stopped: 0 commits ahead of main, no PR"
+    TT_WAIT_UNTAKEN=0 run tick
+    assert_output "two ($two) hasn't taken the work sent it 0 min ago
+three ($three) hasn't taken the work sent it 0 min ago; its hand-off was never submitted: if its prompt holds it, tt send $three <text> submits it, then the text"
+    TT_WAIT_UNTAKEN=0 run tick
+    assert_output ""
+    # Sent again, it's told again.
+    sleep 1
+    TMUX_PANE=$orch "$tt" send "$two" "go on" >/dev/null 2>&1
+    TT_WAIT_UNTAKEN=0 run tick
+    assert_output "two ($two) hasn't taken the work sent it 0 min ago"
+}
+
 @test "checks changing on a stopped task's PR are told; a moved base only for tasks with an open PR, a line per base" {
     pr one '[{"name": "test", "status": "IN_PROGRESS", "conclusion": ""}]'
     to "$one" "done"
