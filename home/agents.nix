@@ -49,8 +49,12 @@ in
     # The same instructions as Claude Code.
     context = ./claude/CLAUDE.md;
     hooks = ./codex/hooks.json;
-    # Each Codex in its own process, not a shared background server: hooks then
-    # run in the agent's pane and can tag it.
-    settings.features.daemon_auto_start = false;
+    settings = {
+      # Each Codex in its own process, not a shared background server: hooks then
+      # run in the agent's pane and can tag it.
+      features.daemon_auto_start = false;
+      # Inline: output goes to tmux's scrollback, as with Claude Code's tui above.
+      tui.alternate_screen = "never";
+    };
   };
 }
