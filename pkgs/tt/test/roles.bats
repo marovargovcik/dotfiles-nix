@@ -76,6 +76,19 @@ JSON
     [ ! -e "$TT_WORKTREES/app/task" ]
 }
 
+@test "secret_ref requires a DeepSeek implementer and an op reference" {
+    for settings in \
+        '{"implementer":{"secret_ref":"op://Vault/Item/Field"}}' \
+        '{"implementer":{"profile":"deepseek","secret_ref":"file:///tmp/key"}}' \
+        '{"implementer":{"profile":"deepseek","secret_ref":"op://Vault/Item/Field\n"}}'; do
+        printf '%s\n' "$settings" >"$roles"
+        run "$tt" new task </dev/null
+        assert_failure
+        assert_output --partial 'invalid settings for implementer'
+        [ ! -e "$TT_WORKTREES/app/task" ]
+    done
+}
+
 @test "the reviewer gets the specified diff and hand-off in a fresh read-only session" {
     echo 'review this line' >review.txt
     git add review.txt
@@ -173,6 +186,64 @@ exec "'"$tmp"'/ordinary-claude" "$@"'
     DEEPSEEK_API_KEY='' DEEPSEEK_API_KEY_FILE=$tmp/missing run bash "$launcher"
     assert_failure
     assert_output --partial 'DeepSeek needs DEEPSEEK_API_KEY or a readable key file'
+}
+
+@test "DeepSeek resolves the configured reference on launch and restore" {
+    # shellcheck disable=SC2016 # the reference contains a literal dollar sign
+    printf '%s\n' '{"implementer":{"profile":"deepseek","secret_ref":"op://Example Vault/Example \\ Item/$field"}}' >"$roles"
+    printf '%s' mock-op-launch >"$tmp/op-value"
+    # shellcheck disable=SC2016 # expanded by the stubs
+    stub op '
+[[ $# == 2 && $1 == read && $2 == '\''op://Example Vault/Example \ Item/$field'\'' ]] || exit 1
+cat "'"$tmp"'/op-value"'
+    mv "$tmp/bin/claude" "$tmp/ordinary-claude"
+    # shellcheck disable=SC2016 # expanded by the stub
+    stub claude '
+if [[ $PWD == */task ]]; then
+    [[ ${ANTHROPIC_AUTH_TOKEN:-} == "$(cat "'"$tmp"'/op-value")" ]] || exit 1
+fi
+exec "'"$tmp"'/ordinary-claude" "$@"'
+
+    run "$tt" new task </dev/null
+    assert_success
+    refute_output --partial mock-op-launch
+    pane=$output
+    path=$TT_WORKTREES/app/task
+    eventually claude_ran "$path" '--model deepseek-flash'
+    run tmux capture-pane -p -t "$pane" -S -
+    refute_output --partial mock-op-launch
+    agent_in "$pane"
+    sid=$(tag "$pane" @agent_session)
+    "$tt" archive "$(window_of "$path")" 2>/dev/null
+    printf '%s' mock-op-restore >"$tmp/op-value"
+
+    run "$tt" restore task </dev/null
+    assert_success
+    refute_output --partial mock-op-restore
+    pane=$output
+    eventually claude_ran "$path" "--model deepseek-flash --resume $sid"
+    run tmux capture-pane -p -t "$pane" -S -
+    refute_output --partial mock-op-restore
+    run cat "$XDG_STATE_HOME/tt/open.tsv"
+    refute_output --partial mock-op-
+}
+
+@test "DeepSeek secret lookup failures stop the launcher even with an environment key" {
+    local launcher=${tt%/*}/../lib/tt/deepseek.sh ref=op://Vault/Item/Field
+    DEEPSEEK_API_KEY=mock-env PATH="$tmp/no-op" run "$BASH" "$launcher" --secret-ref "$ref"
+    assert_failure
+    assert_output --partial 'requires the 1Password CLI'
+
+    stub op 'echo mock-op-error >&2; echo mock-op-value; exit 1'
+    DEEPSEEK_API_KEY=mock-env run bash "$launcher" --secret-ref "$ref"
+    assert_failure
+    assert_output --partial 'secret_ref lookup failed'
+    refute_output --partial mock-op-
+
+    stub op 'exit 0'
+    DEEPSEEK_API_KEY=mock-env run bash "$launcher" --secret-ref "$ref"
+    assert_failure
+    assert_output --partial 'resolved to an empty value'
 }
 
 # Simulate the CLI consuming the JSON hook response, one line per submitted prompt.

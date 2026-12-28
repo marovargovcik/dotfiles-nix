@@ -54,7 +54,7 @@ set_model() {
     if [ -n "$2" ]; then echo "$2" >"$model_dir/$1"; else rm -f "$model_dir/$1"; fi
 }
 
-# resolve_role <role> <fallback agent>: sets the caller's agent, launch_model, effort and profile.
+# resolve_role <role> <fallback agent>: sets the caller's agent, launch_model, effort, profile and secret_ref.
 resolve_role() {
     local role=$1 fallback=$2 config=${XDG_CONFIG_HOME:-$HOME/.config}/tt/roles.json row=
     local configured_agent
@@ -68,11 +68,13 @@ resolve_role() {
                 and (.effort | optional("\\A[a-zA-Z0-9][a-zA-Z0-9_-]*\\z"))
                 and (.profile == null or ($role == "implementer" and .profile == "deepseek"
                     and (.provider == null or .provider == "claude")))
-              then [.provider, .model, .effort, .profile] | @tsv
+                and (.secret_ref == null or ($role == "implementer" and .profile == "deepseek"
+                    and (.secret_ref | optional("\\Aop://[^[:cntrl:]]+\\z"))))
+              then [.provider, .model, .effort, .profile, .secret_ref] | join("\t")
               else error("invalid role settings") end
         ' "$config") || die "$config: invalid settings for $role"
     fi
-    IFS=$us read -r configured_agent launch_model effort profile <<<"${row//$tab/$us}"
+    IFS=$us read -r configured_agent launch_model effort profile secret_ref <<<"${row//$tab/$us}"
     agent=${configured_agent:-$fallback}
     if [ "$profile" = deepseek ]; then
         agent=claude
@@ -143,13 +145,16 @@ role_flags() {
     esac
 }
 
-# resume_cmd <agent> <session> <prompt> [model [effort [profile]]]: an explicit switch uses the provider's usual model.
+# resume_cmd <agent> <session> <prompt> [model [effort [profile [secret_ref]]]]: an explicit switch uses the provider's usual model.
 resume_cmd() {
     local agent=$1 session=$2 prompt=$3 m=${4-$(model "$1")}
     local flags
     role_flags "$agent" "$m" "${5:-}"
     case $agent:${6:-} in
-    claude:deepseek) printf 'bash %q' "${BASH_SOURCE[0]%/*}/deepseek.sh" ;;
+    claude:deepseek)
+        printf 'bash %q' "${BASH_SOURCE[0]%/*}/deepseek.sh"
+        [ -z "${7:-}" ] || printf ' --secret-ref %q' "$7"
+        ;;
     codex:*) printf 'codex%s %s' "${session:+ resume}" "$codex_flags" ;;
     *) printf 'claude' ;;
     esac
@@ -163,12 +168,12 @@ resume_cmd() {
 
 # agent_cmd <dir> <resume|new> <role> <fallback agent>: starts a role, resuming its newest conversation if asked.
 agent_cmd() {
-    local dir=$1 resume=$2 agent launch_model effort profile session=
+    local dir=$1 resume=$2 agent launch_model effort profile secret_ref session=
     resolve_role "$3" "$4"
     if [ "$resume" = resume ]; then
         if [ "$agent" = codex ]; then session=--last; else session=$(session_in "$dir"); fi
     fi
-    resume_cmd "$agent" "$session" '' "$launch_model" "$effort" "$profile"
+    resume_cmd "$agent" "$session" '' "$launch_model" "$effort" "$profile" "$secret_ref"
 }
 
 # agent_proc <agent>: the nearest agent process above this hook: pid, process group, and its terminal's foreground

@@ -202,6 +202,7 @@
   # Podman's API socket for podman-tui and docker clients, per user, on demand.
   systemd.user.sockets.podman.wantedBy = [ "sockets.target" ];
 
+  programs._1password.enable = true;
   programs._1password-gui = {
     enable = true;
     polkitPolicyOwners = [ "maro" ];

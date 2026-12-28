@@ -12,7 +12,7 @@ review_input() {
 }
 
 review() (
-    local base head agent launch_model effort profile dir
+    local base head agent launch_model effort profile secret_ref dir
     local flags
     [ "$#" -eq 3 ] && [ -n "$3" ] || die 'review <base> <head> <hand-off>'
     base=$(git rev-parse --verify --end-of-options "$1^{commit}") || return

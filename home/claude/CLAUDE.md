@@ -53,10 +53,14 @@ the saved conversation. An explicit `tt switch` still takes effect immediately o
 
 To use Claude Code with DeepSeek for implementation, add `"implementer": { "profile": "deepseek" }` to the same
 object. This selects Claude Code and defaults to `deepseek-flash` at `https://api.deepseek.com/anthropic`.
-Make `DEEPSEEK_API_KEY` available in the launch pane's environment, or supply a private, one-line key file at
-`${XDG_CONFIG_HOME:-$HOME/.config}/tt/deepseek-api-key` with mode 600. Set `DEEPSEEK_API_KEY_FILE` in the launch
-pane's environment to use a different file. The launcher reads the key on each start and resume. Keep the key
-file outside Git and Nix-managed configuration.
+To read the key from 1Password, add `"secret_ref": "op://Vault/Item/Field"` to the implementer settings. Enable
+CLI integration in the 1Password desktop app under Settings → Developer and approve its authorization prompt
+when requested. tt resolves the reference on each launch and resume. If the lookup fails, the launch stops.
+
+Without a reference, make `DEEPSEEK_API_KEY` available in the launch pane's environment, or supply a private,
+one-line key file at `${XDG_CONFIG_HOME:-$HOME/.config}/tt/deepseek-api-key` with mode 600. Set
+`DEEPSEEK_API_KEY_FILE` in the launch pane's environment to use a different file. The launcher reads the key on
+each start and resume. Keep the key file outside Git and Nix-managed configuration.
 
 For an independent review when the project calls for one, run `tt review <base> <head> "<hand-off>"` in the task
 worktree after committing. Pass the original spec and any focused review question with the exact base and head commits.
