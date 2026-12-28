@@ -294,7 +294,7 @@ restore() {
 # restore_line <n> <prompt>: the archived task on the log's line n: its worktree back at the same path on the same
 # branch, start_agent's agent resuming on the prompt (taking over, when the task was on the other one); prints the pane.
 restore_line() {
-    local n=$1 prompt=$2 repo branch path session rest pane agent launch_model effort
+    local n=$1 prompt=$2 repo branch path session rest pane agent launch_model effort profile
     IFS=$us read -r _ repo branch path session _ rest < <(sed -n "${n}p" "$log" | fields)
     [ -n "$path" ] || die "no archived task on line $n"
     resolve_role implementer "$(start_agent)"
@@ -302,7 +302,7 @@ restore_line() {
     git -C "$repo" worktree add -q "$path" "$branch"
     pane=$(open_task "$repo" "$path" '')
     dispatched "$pane" "$prompt"
-    run_agent "$pane" "$agent" "$prompt" '' "$session$us$rest" later "$launch_model" "$effort"
+    run_agent "$pane" "$agent" "$prompt" '' "$session$us$rest" later "$launch_model" "$effort" "$profile"
     save
     log_drop "$n"
     mux_focus_new "$pane"

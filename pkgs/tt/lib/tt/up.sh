@@ -99,7 +99,7 @@ plain_pane() {
 # its id, a task the orchestrator it reports to; an orchestrator whose tasks came back ($up_owed) starts on a prompt
 # saying so (up_prompt).
 reopen() {
-    local sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch kept conv p id prompt='' agent launch_model effort
+    local sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch kept conv p id prompt='' agent launch_model effort profile
     IFS=$us read -r sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch kept <<<"$1"
     conv=$c1$us$c2$us$c3$us$c4$us$c5$us$c6$us$c7$us$kept
     # Without a session, the agent is known by either one's own conversation.
@@ -123,7 +123,7 @@ reopen() {
     [ -z "$orch" ] || tmux set -w -t "$p" @orch "$orch"
     [ "$role" != orchestrator ] || [ -z "$oid" ] || [ -z "${up_owed[$oid]:-}" ] ||
         prompt=$(up_prompt "${up_owed[$oid]%,}" "$agent")
-    run_agent "$p" "$agent" "$prompt" '' "$conv" later "$launch_model" "$effort"
+    run_agent "$p" "$agent" "$prompt" '' "$conv" later "$launch_model" "$effort" "$profile"
 }
 
 # up_prompt <tasks> <agent>: what an orchestrator whose tasks came back is told first.

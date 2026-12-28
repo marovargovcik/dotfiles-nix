@@ -17,7 +17,7 @@ source "${BASH_SOURCE[0]%/*}/agent.sh"
 # submitted or cleared it. A composer holding the pane's own hand-off, pasted by tt and never submitted
 # (mux_pending_handoff), isn't a draft: that's submitted first, then the hand-off given queued after it.
 send() {
-    local pane=${1:-} handoff=${2:-} info agent state cmd role file launch_model effort
+    local pane=${1:-} handoff=${2:-} info agent state cmd role file launch_model effort profile
     [ -n "$pane" ] && [ -n "$handoff" ] || die "send needs a pane and a hand-off"
     info=$(tmux display -p -t "$pane" "#{@agent}$us#{@agent_state}$us#{pane_current_command}$us#{?#{==:#{@role},orchestrator},orchestrator,#{?#{@task},implementer,}}" \
         2>/dev/null) || die "no pane $pane"
@@ -26,7 +26,7 @@ send() {
     if [ -z "$agent" ]; then
         is_shell "$cmd" || die "$pane is running $cmd, not a shell; nothing sent"
         resolve_role "$role" "$(start_agent)"
-        mux_run "$pane" "$(resume_cmd "$agent" '' '' "$launch_model" "$effort")"
+        mux_run "$pane" "$(resume_cmd "$agent" '' '' "$launch_model" "$effort" "$profile")"
         dispatched "$pane" "$handoff"
         mux_handoff "$pane" "$agent" "$handoff"
         echo "$pane: started $agent"

@@ -105,3 +105,56 @@ JSON
     assert_line 'check it again'
     assert_line '+review this line'
 }
+
+@test "the DeepSeek implementer reads the current key at launch and resume, while ordinary Claude keeps its environment" {
+    export ANTHROPIC_API_KEY=mock-native
+    export DEEPSEEK_API_KEY_FILE=$tmp/secret
+    stop_tmux
+    start_tmux
+    printf '%s' mock-first >"$DEEPSEEK_API_KEY_FILE"
+    mv "$tmp/bin/claude" "$tmp/ordinary-claude"
+    # shellcheck disable=SC2016 # expanded by the stub
+    stub claude '
+if [ "${ANTHROPIC_BASE_URL:-}" = https://api.deepseek.com/anthropic ] &&
+   [ "${ANTHROPIC_AUTH_TOKEN:-}" = "$(cat "$DEEPSEEK_API_KEY_FILE")" ] &&
+   [ -z "${ANTHROPIC_API_KEY+x}" ]; then
+    printf "%s\tdeepseek\n" "$PWD"
+elif [ "${ANTHROPIC_API_KEY:-}" = mock-native ] &&
+     [ -z "${ANTHROPIC_AUTH_TOKEN+x}${ANTHROPIC_BASE_URL+x}" ]; then
+    printf "%s\tnative\n" "$PWD"
+fi >>"'"$tmp"'/claude-routing"
+exec "'"$tmp"'/ordinary-claude" "$@"'
+    printf '%s\n' '{"implementer":{"profile":"deepseek"},"orchestrator":{"provider":"claude","model":"sonnet"}}' >"$roles"
+    run "$tt" new task </dev/null
+    assert_success
+    path=$TT_WORKTREES/app/task
+    eventually claude_ran "$path" '--model deepseek-flash'
+    eventually grep -Fx "$path"$'\tdeepseek' "$tmp/claude-routing"
+    eventually grep -Fx "$tmp/app"$'\tnative' "$tmp/claude-routing"
+    pane=$output
+    run tmux capture-pane -p -t "$pane" -S -
+    # The key is absent from both shell input and the pane's saved conversation metadata.
+    refute_output --partial 'mock-first'
+    agent_in "$pane"
+    sid=$(tag "$pane" @agent_session)
+    "$tt" archive "$(window_of "$path")" 2>/dev/null
+    printf '%s' mock-rotated >"$DEEPSEEK_API_KEY_FILE"
+    : >"$tmp/claude-routing"
+    run "$tt" restore task </dev/null
+    assert_success
+    eventually claude_ran "$path" "--model deepseek-flash --resume $sid"
+    eventually grep -Fx "$path"$'\tdeepseek' "$tmp/claude-routing"
+    run cat "$XDG_STATE_HOME/tt/open.tsv"
+    refute_output --partial 'mock-rotated'
+}
+
+@test "DeepSeek accepts an environment key and exits clearly when no key is available" {
+    local launcher=${tt%/*}/../lib/tt/deepseek.sh
+    # shellcheck disable=SC2016 # expanded by the stub
+    stub claude '[[ ${ANTHROPIC_AUTH_TOKEN:-} == mock-env && -z ${ANTHROPIC_API_KEY+x} && -z ${DEEPSEEK_API_KEY+x} ]]'
+    DEEPSEEK_API_KEY=mock-env ANTHROPIC_API_KEY=mock-native run bash "$launcher"
+    assert_success
+    DEEPSEEK_API_KEY='' DEEPSEEK_API_KEY_FILE=$tmp/missing run bash "$launcher"
+    assert_failure
+    assert_output --partial 'DeepSeek needs DEEPSEEK_API_KEY or a readable key file'
+}

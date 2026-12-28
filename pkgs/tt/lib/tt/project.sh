@@ -109,7 +109,7 @@ add_worktree() {
 # new [-p prompt] [branch] [base]: a worktree and window for the repo in $PWD, the agent started on the prompt;
 # prints the pane, for whoever handed the task off to follow it with tt read.
 new() {
-    local prompt='' opt OPTIND=1 branch base root path pane agent launch_model effort
+    local prompt='' opt OPTIND=1 branch base root path pane agent launch_model effort profile
     while getopts p: opt; do
         case $opt in p) prompt=$OPTARG ;; *) exit 2 ;; esac
     done
@@ -123,7 +123,7 @@ new() {
     resolve_role implementer "$(start_agent)"
     project "$root" >/dev/null
     add_worktree "$root" "$path" "$branch" "$base"
-    pane=$(open_task "$root" "$path" "$(resume_cmd "$agent" '' '' "$launch_model" "$effort")")
+    pane=$(open_task "$root" "$path" "$(resume_cmd "$agent" '' '' "$launch_model" "$effort" "$profile")")
     dispatched "$pane" "$prompt"
     [ -z "$prompt" ] || mux_handoff "$pane" "$agent" "$prompt"
     mux_focus_new "$pane"

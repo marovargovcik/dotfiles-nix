@@ -27,6 +27,13 @@ model and effort supported by that CLI. Omitted fields use the usual provider, i
 default, respectively. When reopening or restoring, tt uses the current role settings and resumes or hands over
 the saved conversation. An explicit `tt switch` still takes effect immediately on the panes it moves.
 
+To use Claude Code with DeepSeek for implementation, add `"implementer": { "profile": "deepseek" }` to the same
+object. This selects Claude Code and defaults to `deepseek-flash` at `https://api.deepseek.com/anthropic`.
+Make `DEEPSEEK_API_KEY` available in the launch pane's environment, or supply a private, one-line key file at
+`${XDG_CONFIG_HOME:-$HOME/.config}/tt/deepseek-api-key` with mode 600. Set `DEEPSEEK_API_KEY_FILE` in the launch
+pane's environment to use a different file. The launcher reads the key on each start and resume. Keep the key
+file outside Git and Nix-managed configuration.
+
 For an independent review when the project calls for one, run `tt review <base> <head> "<hand-off>"` in the task
 worktree after committing. Use the exact base and head commits and give only the requirements and review focus.
 The fresh reviewer receives the diff and hand-off and prints findings. The session is read-only and has no worker
