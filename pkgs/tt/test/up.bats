@@ -100,7 +100,7 @@ task::task:$TT_WORKTREES/app/task"
     assert_equal "$(tag "$pane" @agent_pickup)" "$pickup"
     [[ $pickup == *$'\n\n    jq -c'* ]]
     run env TMUX_PANE="$pane" "$tt" state working codex <<<'{"session_id": "x1", "hook_event_name": "UserPromptSubmit"}'
-    assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" "$pickup"
+    assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" $'Your tt role is implementer. Follow the corresponding behavior in the shared tt instructions.\n\n'"$pickup"
     assert_equal "$(tag "$pane" @agent_pickup)" ""
     run grep task "$open"
     refute_output --partial "tt switch moved"

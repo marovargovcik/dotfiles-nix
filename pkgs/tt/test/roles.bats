@@ -80,9 +80,19 @@ JSON
     echo 'review this line' >review.txt
     git add review.txt
     git commit -qm change
+    base=$(git rev-parse HEAD^)
+    head=$(git rev-parse HEAD)
+    echo 'uncommitted content' >>review.txt
+    export TMUX_PANE
+    TMUX_PANE=$(tmux display -p -t keep:0 '#{pane_id}')
+    export TT_DEEPSEEK=1 ANTHROPIC_AUTH_TOKEN=mock-review-probe ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic
     # shellcheck disable=SC2016 # expanded by the stubs
     for cli in claude codex; do
-        stub "$cli" 'printf "%s\n" "$@" >&2; cat'
+        stub "$cli" '[ -z "${TMUX_PANE+x}${TMUX+x}" ] || exit 1
+[ -z "${TT_DEEPSEEK+x}${ANTHROPIC_AUTH_TOKEN+x}${ANTHROPIC_BASE_URL+x}" ] || exit 1
+[ ! -e review.txt ] || exit 1
+printf "%s\n" "$@" >&2
+cat'
     done
     printf '%s\n' '{"reviewer":{"provider":"codex","model":"gpt-6.2-sol","effort":"medium"}}' >"$roles"
     run "$tt" review HEAD^ HEAD 'check the new line'
@@ -90,10 +100,16 @@ JSON
     assert_line never
     assert_line -- '--ephemeral'
     assert_line read-only
+    assert_line hooks
+    assert_line shell_tool
     assert_line gpt-6.2-sol
     assert_line 'model_reasoning_effort="medium"'
     assert_line 'check the new line'
     assert_line '+review this line'
+    assert_line "Base $base"
+    assert_line "Head $head"
+    assert_output --partial 'Your tt role is reviewer'
+    refute_output --partial 'uncommitted content'
 
     printf '%s\n' '{"reviewer":{"provider":"claude","model":"haiku","effort":"low"}}' >"$roles"
     run "$tt" review HEAD^ HEAD 'check it again'
@@ -157,4 +173,67 @@ exec "'"$tmp"'/ordinary-claude" "$@"'
     DEEPSEEK_API_KEY='' DEEPSEEK_API_KEY_FILE=$tmp/missing run bash "$launcher"
     assert_failure
     assert_output --partial 'DeepSeek needs DEEPSEEK_API_KEY or a readable key file'
+}
+
+# Simulate the CLI consuming the JSON hook response, one line per submitted prompt.
+mock_role_hook() {
+    # shellcheck disable=SC2016 # expanded by the mock hook
+    stub_script "$tmp/on-submit" 'sid=$(tmux display -p -t "$TMUX_PANE" "#{@agent_session}")
+sid=${sid:-mock-${TMUX_PANE#%}}
+jq -nc --arg sid "$sid" "{session_id: \$sid, hook_event_name: \"UserPromptSubmit\"}" |
+    "'"$tt"'" state working "'"$1"'" |
+    jq -jr ".hookSpecificOutput.additionalContext // empty" >>"'"$tmp"'/prompt-context"
+printf "\n" >>"'"$tmp"'/prompt-context"'
+}
+
+@test "Claude's initial task hand-off gets implementer context once and keeps the original prompt" {
+    stub_composer claude '❯ '
+    mock_role_hook claude
+    run "$tt" new -p 'apply the scoped spec' task </dev/null
+    assert_success
+    pane=$output
+    within 15 test -s "$tmp/prompt-context"
+    assert_equal "$(cat "$tmp/claude.input")" 'apply the scoped spec'
+    assert_equal "$(cat "$tmp/prompt-context")" 'Your tt role is implementer. Follow the corresponding behavior in the shared tt instructions.'
+    run "$tt" send "$pane" 'run the acceptance checks'
+    assert_success
+    eventually grep -qx 'run the acceptance checks' "$tmp/claude.input.2"
+    eventually grep -qx '' "$tmp/prompt-context"
+    assert_equal "$(grep -c 'Your tt role is implementer' "$tmp/prompt-context")" 1
+}
+
+@test "an idle untagged Codex task gets implementer context when sent its first real hand-off" {
+    printf '%s\n' '{"implementer":{"provider":"codex","model":"gpt-6.2-sol"}}' >"$roles"
+    stub_composer codex '› Ask Codex to do anything'
+    mock_role_hook codex
+    run "$tt" new task </dev/null
+    assert_success
+    pane=$output
+    eventually runs "$pane" codex
+    assert_equal "$(tag "$pane" @agent)" ''
+    [ ! -e "$tmp/codex.input" ]
+    [ ! -e "$tmp/prompt-context" ]
+    run "$tt" send "$pane" 'implement the task'
+    assert_success
+    within 15 test -s "$tmp/prompt-context"
+    assert_equal "$(cat "$tmp/codex.input")" 'implement the task'
+    assert_equal "$(cat "$tmp/prompt-context")" 'Your tt role is implementer. Follow the corresponding behavior in the shared tt instructions.'
+}
+
+@test "a restored task receives implementer context on its command-line hand-off" {
+    "$tt" new task </dev/null
+    path=$TT_WORKTREES/app/task
+    pane=$(pane_of "$path")
+    agent_in "$pane"
+    sid=$(tag "$pane" @agent_session)
+    "$tt" archive "$(window_of "$path")" 2>/dev/null
+    mock_role_hook claude
+    mv "$tmp/bin/claude" "$tmp/ordinary-claude"
+    # shellcheck disable=SC2016 # expanded by the mock CLI
+    stub claude 'if [ "${*: -1}" = "continue the scoped task" ]; then "'"$tmp"'/on-submit"; fi
+exec "'"$tmp"'/ordinary-claude" "$@"'
+    run "$tt" restore -p 'continue the scoped task' task </dev/null
+    assert_success
+    eventually claude_ran "$path" "--resume $sid continue the scoped task"
+    assert_equal "$(cat "$tmp/prompt-context")" 'Your tt role is implementer. Follow the corresponding behavior in the shared tt instructions.'
 }

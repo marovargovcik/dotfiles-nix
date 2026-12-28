@@ -81,8 +81,10 @@ mux_create_task() {
     echo "$p"
 }
 
-# mux_run <pane> <command>: types the command at the pane's shell prompt.
-mux_run() { tmux send-keys -t "$1" -l "$2" \; send-keys -t "$1" Enter; }
+# mux_run <pane> <command>: starts an agent at the shell prompt. It gets fresh role context even on resume.
+mux_run() {
+    tmux set -pu -t "$1" @tt_role_session \; send-keys -t "$1" -l "$2" \; send-keys -t "$1" Enter
+}
 
 # mux_undim: the lines of capture-pane -e without their dim runs (from SGR 2 to a reset, SGR 0 or 22, or the line's
 # end) and without the escapes left: the text as typed.

@@ -49,6 +49,9 @@ live_state="#{?$live,#{@agent_state},}"
 # What a pane does: the agent's state (idle without one yet), or else its program.
 doing="#{?$live,#{?#{@agent_state},#{@agent_state},idle},#{pane_current_command}}"
 
+# An orchestrator window or a task worktree determines the role, independent of the CLI running there.
+window_role='#{?#{==:#{@role},orchestrator},orchestrator,#{?#{@task},implementer,}}'
+
 # is_shell <command>: whether a pane's program is a shell, at whose prompt tt can start an agent.
 is_shell() { case $1 in bash | zsh | fish | sh | dash | ksh) return 0 ;; *) return 1 ;; esac }
 

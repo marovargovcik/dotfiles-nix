@@ -19,10 +19,22 @@ source "${BASH_SOURCE[0]%/*}/agent.sh"
 send() {
     local pane=${1:-} handoff=${2:-} info agent state cmd role file launch_model effort profile
     [ -n "$pane" ] && [ -n "$handoff" ] || die "send needs a pane and a hand-off"
-    info=$(tmux display -p -t "$pane" "#{@agent}$us#{@agent_state}$us#{pane_current_command}$us#{?#{==:#{@role},orchestrator},orchestrator,#{?#{@task},implementer,}}" \
+    info=$(tmux display -p -t "$pane" "#{@agent}$us#{@agent_state}$us#{pane_current_command}$us$window_role" \
         2>/dev/null) || die "no pane $pane"
     IFS=$us read -r agent state cmd role <<<"$info"
     [ "$cmd" = "$agent" ] || agent=
+    if [ -z "$agent" ] && [ "$cmd" = codex ]; then
+        # Codex starts its session hook only at the first prompt. Wait for its composer just as tt new does.
+        file=$(tmux show -pqv -t "$pane" @tt_handoff)
+        if [ -n "$file" ] && [ -f "$file" ]; then
+            echo "tt: $pane already has a hand-off awaiting delivery" >&2
+            exit 4
+        fi
+        dispatched "$pane" "$handoff"
+        mux_handoff "$pane" codex "$handoff"
+        echo "$pane: sending first hand-off"
+        return
+    fi
     if [ -z "$agent" ]; then
         is_shell "$cmd" || die "$pane is running $cmd, not a shell; nothing sent"
         resolve_role "$role" "$(start_agent)"

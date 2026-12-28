@@ -87,8 +87,8 @@ in_sight() {
 # state <start|working|done|asking|blocked|limited|failed|clear> [agent]: records the agent's state from its hook (JSON
 # on stdin), and tags its tmux pane with it. done becomes asking when what the agent said last ends in a question;
 # failed (a turn an API error ended) becomes limited on a rate limit, else blocked on the error. A prompt submitted
-# (working from UserPromptSubmit) gets the pane's pickup (takeover.sh) as context, once: on stdout, as both agents
-# read it. A prompt is told apart as the orchestrator's or its person's (orch_prompted); an orchestrator's turn doesn't
+# (working from UserPromptSubmit) gets the pane's role and any pickup (takeover.sh) as context on stdout.
+# A prompt is told apart as the orchestrator's or its person's (orch_prompted); an orchestrator's turn doesn't
 # end while tasks report to it and no tt wait runs (orch_stop).
 state() {
     local new=${1:-} agent=${2:-claude} input sid transcript source event err active cur cur_state visible=0 said=
@@ -135,21 +135,31 @@ state() {
             done:* | asking:*) orch_stop "$agent" "$active" ;;
             esac
         fi
-        [ "$new" != working ] || [ "$event" != UserPromptSubmit ] || give_pickup "$sid" "$cur"
+        [ "$new" != working ] || [ "$event" != UserPromptSubmit ] || give_prompt_context "$sid" "$cur"
     fi
 }
 
-# give_pickup <session> <pane's session>: the pickup tt switch left on $TMUX_PANE, as UserPromptSubmit's added
-# context, which Claude Code and Codex both take; then it goes, from tt up's record too. Not for a prompt of another
-# session (a claude -p the agent runs).
-give_pickup() {
-    local pickup
-    [ -z "$2" ] || [ -z "$1" ] || [ "$1" = "$2" ] || return 0
+# give_prompt_context <session> <pane's session>: one role reminder per launch or conversation, plus any
+# pending pickup. Both providers use the same UserPromptSubmit output. A nested session gets neither.
+give_prompt_context() {
+    local sid=$1 current=$2 role delivered pickup context=
+    [ -z "$current" ] || [ -z "$sid" ] || [ "$sid" = "$current" ] || return 0
+    IFS=$us read -r role delivered < <(tmux display -p -t "$TMUX_PANE" "$window_role$us#{@tt_role_session}") || return 0
+    if [ -n "$role" ] && [ -n "$sid" ] && [ "$sid" != "$delivered" ]; then
+        context="Your tt role is $role. Follow the corresponding behavior in the shared tt instructions."
+    fi
     pickup=$(tmux show -pqv -t "$TMUX_PANE" @agent_pickup)
-    [ -n "$pickup" ] || return 0
-    tmux set -u -p -t "$TMUX_PANE" @agent_pickup
-    save
-    jq -n --arg c "$pickup" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: $c}}'
+    [ -n "$context$pickup" ] || return 0
+    if [ -n "$context" ]; then
+        tmux set -p -t "$TMUX_PANE" @tt_role_session "$sid"
+    fi
+    if [ -n "$pickup" ]; then
+        tmux set -u -p -t "$TMUX_PANE" @agent_pickup
+        save
+    fi
+    [ -z "$context" ] || [ -z "$pickup" ] || context+=$'\n\n'
+    jq -n --arg c "$context$pickup" \
+        '{hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: $c}}'
 }
 
 # count: blocked agents, ones out of usage, and asking and finished ones not looked at yet, as a status-line counter.

@@ -302,7 +302,9 @@ from Codex to you"
     run hook working '{"session_id": "s1", "hook_event_name": "UserPromptSubmit"}'
     assert_success
     assert_equal "$(jq -r .hookSpecificOutput.hookEventName <<<"$output")" UserPromptSubmit
-    assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" "tt switch moved this pane
+    assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" "Your tt role is implementer. Follow the corresponding behavior in the shared tt instructions.
+
+tt switch moved this pane
 from Codex to you"
     assert_equal "$(tag "$pane" @agent_pickup)" ""
     run hook working '{"session_id": "s1", "hook_event_name": "UserPromptSubmit"}'
@@ -313,7 +315,9 @@ from Codex to you"
     hook start '{"session_id": "x1", "source": "startup"}' codex
     tmux set -p -t "$pane" @agent_pickup "where Claude Code left off"
     run hook working '{"session_id": "x1", "hook_event_name": "UserPromptSubmit"}' codex
-    assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" "where Claude Code left off"
+    assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" "Your tt role is implementer. Follow the corresponding behavior in the shared tt instructions.
+
+where Claude Code left off"
 }
 
 @test "a pane outside a task logs no branch" {
@@ -322,4 +326,16 @@ from Codex to you"
     hook working '{"session_id": "claude-'"${pane#%}"'"}'
     run events
     assert_output "$(printf '%s\t\tclaude\tworking\t' "$pane")"
+}
+
+@test "an orchestrator window gives its own role context to Codex" {
+    pane=$(tmux display -p -t app:0 '#{pane_id}')
+    hook start '{"session_id": "x1", "source": "startup"}' codex
+    run hook working '{"session_id": "x1", "hook_event_name": "UserPromptSubmit"}' codex
+    assert_success
+    assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" \
+        "Your tt role is orchestrator. Follow the corresponding behavior in the shared tt instructions."
+    run hook working '{"session_id": "x1", "hook_event_name": "UserPromptSubmit"}' codex
+    assert_success
+    assert_output ""
 }

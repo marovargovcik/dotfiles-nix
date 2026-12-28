@@ -12,6 +12,30 @@ tickets; each slice is built in its own task, with a hand-off naming its base br
 
 ## Agent roles
 
+A project window tagged `@role orchestrator` is an orchestrator. A task window tagged `@task` is an implementer.
+The first submitted prompt after launch or resume gets a role reminder. Follow the role for the task regardless of
+the provider, model or effort. A session can also be explicitly assigned a role in its hand-off.
+
+- **Orchestrator** owns design, shared interfaces, invariants and acceptance checks. Split and delegate the
+  implementation, coordinate changes to shared contracts, and decide whether the results meet the acceptance checks.
+- **Implementer** owns scoped execution in the assigned worktree. Verify the spec against the source, make and record
+  reversible local decisions, and follow the project's verification and commit requirements. Report material conflicts
+  with exact evidence before changing a shared contract or expanding scope. Follow the unattended question protocol below.
+- **Reviewer** checks spec compliance and concrete regressions in a pinned base-to-head diff. Review read-only and
+  return actionable findings with file and line references. Use the spec and review focus supplied with the diff.
+
+### Task hand-off
+
+For substantial delegated work, write a scoped Markdown spec with the headings below. Include the pinned base commit
+or dependent branch, the user's requirements, and the relevant project constraints. Use a concise equivalent for trivial
+work.
+
+- **Goal & Non-Goals** describes the deliverable and its boundaries.
+- **Architectural Contracts** identifies shared interfaces, invariants, and compatibility or migration requirements.
+- **File-by-File Plan** names relevant files, symbols, and existing code to reuse.
+- **Acceptance Criteria & Tests** defines observable outcomes, verification commands, and relevant failure cases.
+- **Red Flags to Avoid** calls out concrete pitfalls and constraints that could otherwise be missed.
+
 `tt` reads `roles.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/tt/` when it starts an agent for a role. To use
 Codex GPT-6.2-Sol at medium effort for new and reopened orchestrators while Claude Code usage is limited, put this
 in that file, keeping any other role entries you already have.
@@ -35,9 +59,9 @@ pane's environment to use a different file. The launcher reads the key on each s
 file outside Git and Nix-managed configuration.
 
 For an independent review when the project calls for one, run `tt review <base> <head> "<hand-off>"` in the task
-worktree after committing. Use the exact base and head commits and give only the requirements and review focus.
-The fresh reviewer receives the diff and hand-off and prints findings. The session is read-only and has no worker
-conversation. Use the findings to decide what needs fixing, then record them where the project says.
+worktree after committing. Pass the original spec and any focused review question with the exact base and head commits.
+Use the base recorded for the task so the diff covers every implementation commit. The fresh reviewer receives the
+spec and diff and prints findings. Use the findings to decide what needs fixing, then record them where the project says.
 
 ## Where a request belongs
 
@@ -57,18 +81,16 @@ them, and recommend one.
   duplicate.
 - **nothing**: a new task, if the work ends in commits.
 
-The hand-off is the user's request in their words, plus what this session found that the work needs; a new task also
-needs the base branch, and the PR to stack on when it isn't the default branch. After handing off, a session that isn't
+Include the user's request in their words and the relevant findings in the hand-off. A new task needs its base and,
+when stacking on an open PR, that PR. After handing off, a session that isn't
 the orchestrator reports the pane ID and stops, and follows it with `tt read <pane>` only when asked; the orchestrator
 ends its turn (below).
 
 ## Orchestrating
 
-The orchestrator is the session in a window tagged `@role orchestrator` ("orch"), or one told it is one. It plans and
-dispatches; it doesn't write the change itself. Every piece of work is a `tt new` task with a full hand-off, and the
-hand-off says an orchestrator started it and that the session runs unattended. A worker in an unattended session works
-to the project's definition of done without stopping for the user, and records review findings, and calls made without
-certainty, where the project says.
+The orchestrator delegates implementation to `tt new` tasks. Each hand-off says that an orchestrator started the
+task and that the implementer runs unattended. An unattended implementer works to the project's definition of done
+without stopping for the user and records review findings and decisions made without certainty where the project says.
 
 It hears from its tasks through `tt wait`: it blocks until a task the orchestrator started or last sent work has
 something to tell (a question, a report, stopped with its commits, pull request and checks, a PR that changed, a base
@@ -83,8 +105,9 @@ or the orchestrator, at any time; that doesn't stop it, and a task's questions t
 answer (`tt wait` leaves them out). `tt send` exits 4 while the pane's prompt holds the user's draft: nothing was sent;
 send it again after the next `tt wait`.
 
-A worker in a task an orchestrator started ends each piece of work, and each question, with `tt report "<one line>"`
-(what's done, the PR, or the question), then stops.
+An implementer in a task an orchestrator started ends each piece of work and each question with
+`tt report "<one line>"`, then stops. A completion report includes the commit, verification results, any PR, and
+deviations or open questions.
 
 A project's own instructions may fill these slots, in plain terms. Where one is missing, the default applies:
 
@@ -99,14 +122,14 @@ orchestrator tells the tasks on it to rebase.
 
 Questions:
 
-- A worker in an unattended session decides implementation questions itself and records them where the project keeps
+- An implementer in an unattended session decides implementation questions itself and records them where the project keeps
   review findings. It asks only about work across tasks (names, interfaces, decisions a sibling task shares) or about
   the product, and never with AskUserQuestion (that blocks the pane, which only the person can answer): it ends its
   turn with the question. Every question says what it found, the options, its recommendation, and whether it's a
   one-way or two-way door. A product question that's a two-way door doesn't wait: it takes its recommendation, records
   it as answered-but-unsure, and says so in the question.
 - The orchestrator checks rather than invents. It answers only from its plan, its decisions log, or the project's docs
-  (ticket, glossary, ADRs), and says which; it may read the worker's diff in its worktree, or its pane, first.
+  (ticket, glossary, ADRs), and says which; it may read the implementer's diff in its worktree, or its pane, first.
   Otherwise, for a two-way door: "take your recommendation and record it"; for a one-way door, it asks the user.
 - It keeps a decisions log for the run, in a file outside the repo (or the scratchpad) that survives compaction, and
   sends a decision that affects sibling tasks to them.

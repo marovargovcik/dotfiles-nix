@@ -71,7 +71,7 @@
 #                                      desktop notification (notify-send), which goes to its pane when clicked.
 #                                      Each change goes to the session's event log, $XDG_RUNTIME_DIR/tt/events,
 #                                      for tt wait. A prompt submitted gets the pane's pickup from tt
-#                                      switch as context, on stdout
+#                                      switch plus the role on its first submission as context, on stdout
 #
 # Claude Code's hooks for state (in ~/.claude/settings.json, see the README):
 #   start    SessionStart
@@ -97,6 +97,7 @@
 #            @agent_switched                                     when tt switch last moved it
 #            @agent_started                                      when tt last started an agent on it, for tt up's record
 #            @agent_recorded                                     the conversation tt up brought it back for
+#            @tt_role_session                                    session already told its role after launch
 #            @agent_pickup                                       where the other agent left off, for the next prompt;
 #                                                                tt up and tt restore keep it
 #
