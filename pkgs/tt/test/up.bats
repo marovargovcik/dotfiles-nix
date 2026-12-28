@@ -30,8 +30,8 @@ restart() {
     tmux new-window -d -t keep: -n notes
     o=claude-${orch#%} t=claude-${task#%}
     run cat "$open"
-    assert_output "$(printf '%s\t' app agent "$tmp/app" orchestrator '' "$tmp/app" orch "$o" claude "$o" '' "$tmp/t/$o" '' '' "$(tag "$orch" @orch_id)")
-$(printf '%s\t' app agent "$tmp/app" '' task "$TT_WORKTREES/app/task" task "$t" claude "$t" '' "$tmp/t/$t" '' '' '')"
+    assert_output "$(printf '%s\t' app agent "$tmp/app" orchestrator '' "$tmp/app" orch "$o" claude "$o" '' "$tmp/t/$o" '' '' "$(tag "$orch" @orch_id)" '')
+$(printf '%s\t' app agent "$tmp/app" '' task "$TT_WORKTREES/app/task" task "$t" claude "$t" '' "$tmp/t/$t" '' '' '' '')"
 }
 
 @test "up brings back an orchestrator's id and the tasks reporting to it, and tells it which came back" {
@@ -84,6 +84,42 @@ task::task:$TT_WORKTREES/app/task"
     assert [ -n "$(tag "$(window_of "$TT_WORKTREES/app/task")" @agent_switched)" ]
 }
 
+@test "a pickup not yet given comes back whole, and goes with the next prompt; the record stays a line per pane" {
+    agent_in "$orch"
+    agent_in "$task"
+    "$tt" switch codex "$task"
+    pane=$(pane_of "$TT_WORKTREES/app/task")
+    tmux set -p -t "$pane" @agent_pickup "$(tag "$pane" @agent_pickup)"$'\n\ta tab, a \ and é'
+    pickup=$(tag "$pane" @agent_pickup)
+    provider codex
+    agent_in "$orch" "done"
+    assert_equal "$(wc -l <"$open")" 2
+    restart
+    "$tt" up </dev/null
+    pane=$(pane_of "$TT_WORKTREES/app/task")
+    assert_equal "$(tag "$pane" @agent_pickup)" "$pickup"
+    [[ $pickup == *$'\n\n    jq -c'* ]]
+    run env TMUX_PANE="$pane" "$tt" state working codex <<<'{"session_id": "x1", "hook_event_name": "UserPromptSubmit"}'
+    assert_equal "$(jq -r .hookSpecificOutput.additionalContext <<<"$output")" "$pickup"
+    assert_equal "$(tag "$pane" @agent_pickup)" ""
+    run grep task "$open"
+    refute_output --partial "tt switch moved"
+}
+
+@test "when up moves the pane to the other agent, the pickup is from the agent it was on, not the one waiting" {
+    agent_in "$task"
+    "$tt" switch codex "$task"
+    agent_in "$task" "" codex
+    tmux set -p -t "$task" @agent_pickup "tt switch moved this pane from Claude Code to you, still waiting"
+    agent_in "$orch"
+    restart
+    "$tt" up </dev/null
+    eventually claude_ran "$TT_WORKTREES/app/task" "--resume claude-${task#%}"
+    pickup=$(tag "$(window_of "$TT_WORKTREES/app/task")" @agent_pickup)
+    [[ $pickup == "tt switch moved this pane from Codex to you"*"$tmp/t/codex-${task#%}"* ]]
+    refute grep -q "still waiting" <<<"$pickup"
+}
+
 @test "a record from before codex, the session alone, still resumes in claude" {
     mkdir -p "${open%/*}"
     printf '%s\t' app agent "$tmp/app" '' task "$TT_WORKTREES/app/task" task >"$open"
@@ -92,6 +128,19 @@ task::task:$TT_WORKTREES/app/task"
     restart
     "$tt" up </dev/null
     eventually claude_ran "$TT_WORKTREES/app/task" "--resume old-session"
+}
+
+@test "a record from before pickups still comes back, with its orchestrator" {
+    agent_in "$orch"
+    agent_in "$task"
+    tmux set -w -t "$task" @orch "$(tag "$orch" @orch_id)"
+    agent_in "$task" "done"
+    cut -f1-16 "$open" >"$open.old" && mv "$open.old" "$open"
+    restart
+    "$tt" up </dev/null
+    eventually claude_ran "$TT_WORKTREES/app/task" "--resume claude-${task#%}"
+    assert_equal "$(tag "$(window_of "$TT_WORKTREES/app/task")" @orch)" "$(tag "$(tmux display -p -t app:0 '#{pane_id}')" @orch_id)"
+    assert_equal "$(tag "$(window_of "$TT_WORKTREES/app/task")" @agent_pickup)" ""
 }
 
 @test "with no orchestrator recorded, the new session's orch resumes its newest conversation" {

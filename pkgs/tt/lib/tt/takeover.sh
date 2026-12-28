@@ -20,6 +20,11 @@ source "${BASH_SOURCE[0]%/*}/agent.sh"
 convs=$(formats '#{@agent_session}' '#{@agent}' '#{@agent_session_claude}' '#{@agent_session_codex}' \
     '#{@agent_transcript_claude}' '#{@agent_transcript_codex}' '#{@agent_switched}')
 
+# A pane's pickup as one more field of a record, the last one, so a line written without still reads: its newlines are
+# \036 there and its tabs \035, which run_agent turns back.
+# shellcheck disable=SC2034 # used by the files that source this one
+pickup_field=$'#{s/\n/\036/;s/\t/\035/:@agent_pickup}'
+
 # Each transcript's messages as one JSON array a line, timestamp, role and text, without tool calls and their output,
 # which make up most of a transcript. $since leaves out the older ones.
 # shellcheck disable=SC2016 # jq's variables
@@ -71,16 +76,17 @@ pickup() {
 }
 
 # run_agent <pane> <agent> <prompt> <waiting> <conversations> [how]: starts the agent at the pane's shell prompt on the
-# pane's conversations ($convs), tagging the pane with them. When another agent was on the pane, the pickup ($how:
-# now, limited, later by default; later with a prompt given is now) starts the prompt, or waits in @agent_pickup for
-# the first one; fresh starts a new conversation, with none. The switch's time is kept for the next one. The pane is
+# pane's conversations ($convs, and $pickup_field from a record), tagging the pane with them. When another agent was on
+# the pane, the pickup ($how: now, limited, later by default; later with a prompt given is now) starts the prompt, or
+# waits in @agent_pickup for the first one; fresh starts a new conversation, with none. The same agent back gets the
+# pickup recorded, still waiting. The switch's time is kept for the next one. The pane is
 # tagged with the agent here, not left to its start hook: Codex runs that only at its first prompt, and an untagged
 # pane is no agent's to tt (tt switch would pass it by). Its session stays unset, so the start still claims the pane;
 # @agent_started has save (up.sh) record it meanwhile.
 run_agent() {
     local pane=$1 to=$2 prompt=$3 waiting=$4 how=${6:-later} cur from sc sx tc tx since session transcript now
-    local later='' p=(-p -t "$1")
-    IFS=$us read -r cur from sc sx tc tx since <<<"$5"
+    local later='' kept p=(-p -t "$1")
+    IFS=$us read -r cur from sc sx tc tx since kept <<<"$5"
     from=${from:-claude}
     # Tagged before each agent had its own: the agent's session is the pane's, and Claude Code's transcript is where
     # its directory and session say.
@@ -110,6 +116,8 @@ run_agent() {
         else
             tmux set -u "${p[@]}" @agent_pickup
         fi
+    elif [ -n "$kept" ]; then
+        tmux set "${p[@]}" @agent_pickup "$(tr '\035\036' '\t\n' <<<"$kept")"
     fi
     tmux set "${p[@]}" @agent "$to" \; set "${p[@]}" @agent_session_claude "$sc" \; set "${p[@]}" @agent_session_codex "$sx" \; \
         set "${p[@]}" @agent_transcript_claude "$tc" \; set "${p[@]}" @agent_transcript_codex "$tx" \; \

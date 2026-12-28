@@ -42,12 +42,13 @@ log_forget() {
 log_append() { printf '%s\n' "$1" >>"$log"; }
 
 # log_task <repo> <branch> <path> <label> <conversations>: appends an archived task to the log: date, repo, branch,
-# path, conversation, label, then the rest of the pane's conversations ($convs). With no agent on record, the
-# conversation is the newest Claude Code one in the worktree.
+# path, conversation, label, then the rest of the pane's conversations ($convs) and its pickup ($pickup_field). With no
+# conversation on record, it's the newest Claude Code one in the worktree, unless Codex was on the pane: one never
+# prompted has none, and would be given Claude Code's as its own.
 log_task() {
     local repo=$1 branch=$2 path=$3 label=$4 session=${5%%"$tab"*} rest=${5#*"$tab"} line
     [ -n "${rest//$tab/}" ] || rest=
-    [ -n "$session" ] || session=$(session_in "$path")
+    [ -n "$session" ] || [ "${rest%%"$tab"*}" = codex ] || session=$(session_in "$path")
     printf -v line '%s\t%s\t%s\t%s\t%s\t%s%s' "$(date +%F)" "$repo" "$branch" "$path" "$session" "${label//$tab/ }" \
         "${rest:+$tab$rest}"
     log_locked log_append "$line"
@@ -69,7 +70,7 @@ set_aside() {
 archive() {
     local w=$1 path repo label conv branch trash
     IFS=$us read -r path repo label < <(tmux display -p -t "$w" "#{@task_path}$us#{@repo}$us$title")
-    conv=$(tmux display -p -t "$w" "$convs")
+    conv=$(tmux display -p -t "$w" "$convs$tab$pickup_field")
     [ -n "$path" ] || {
         echo "tt: $w is not a task window" >&2
         return 1

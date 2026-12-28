@@ -140,14 +140,15 @@ state() {
 }
 
 # give_pickup <session> <pane's session>: the pickup tt switch left on $TMUX_PANE, as UserPromptSubmit's added
-# context, which Claude Code and Codex both take; then it goes. Not for a prompt of another session (a claude -p the
-# agent runs).
+# context, which Claude Code and Codex both take; then it goes, from tt up's record too. Not for a prompt of another
+# session (a claude -p the agent runs).
 give_pickup() {
     local pickup
     [ -z "$2" ] || [ -z "$1" ] || [ "$1" = "$2" ] || return 0
     pickup=$(tmux show -pqv -t "$TMUX_PANE" @agent_pickup)
     [ -n "$pickup" ] || return 0
     tmux set -u -p -t "$TMUX_PANE" @agent_pickup
+    save
     jq -n --arg c "$pickup" '{hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: $c}}'
 }
 

@@ -18,8 +18,8 @@ source "${BASH_SOURCE[0]%/*}/wait.sh"
 restoring() { [ -d "$lock" ] && [ -z "$(find "$lock" -maxdepth 0 -mmin +2)" ]; }
 
 # save: records every agent pane for tt up: session, its @kind and @repo, window @role, @task and name (one tmux
-# names itself after its program is left out), directory, conversations ($convs), an orchestrator's id and the
-# orchestrator a task reports to (wait.sh). An agent pane has a session, or an agent running without one yet (Codex
+# names itself after its program is left out), directory, conversations ($convs), an orchestrator's id, the
+# orchestrator a task reports to (wait.sh) and the pickup waiting ($pickup_field). An agent pane has a session, or an agent running without one yet (Codex
 # starts its session at its first prompt), or one started within the last minute (@agent_started), which may not run
 # yet. Not while tt up is restoring: the record would hold only what's back so far. A failed list (the server going
 # down) leaves the record as it was.
@@ -28,7 +28,7 @@ save() {
     local format
     format=$(formats "#{?#{@agent_session},1,$live}" '#{@agent_started}' '#{session_name}' '#{@kind}' \
         '#{@repo}' '#{@role}' '#{@task}' '#{pane_current_path}' '#{?automatic-rename,,#{window_name}}' "$convs" \
-        '#{@orch_id}' '#{@orch}')
+        '#{@orch_id}' '#{@orch}' "$pickup_field")
     mkdir -p "${open%/*}"
     tmux list-panes -a -F "$format" >"$open.$$" 2>/dev/null &&
         awk -F'\t' -v now="$(date +%s)" '$1 == 1 || now - $2 < 60' "$open.$$" | cut -f3- >"$open.$$.f" &&
@@ -91,13 +91,14 @@ plain_pane() {
 }
 
 # reopen <record>: brings back one agent pane of $open, unless it's open already or its directory is gone (an
-# archived worktree), on the active provider: a pane that was on the other one is taken over. An orchestrator keeps
+# archived worktree), on the active provider: a pane that was on the other one is taken over, and its pickup waiting,
+# if any, replaced by one from the agent it was on. An orchestrator keeps
 # its id, a task the orchestrator it reports to; an orchestrator whose tasks came back ($up_owed) starts on a prompt
 # saying so (up_prompt).
 reopen() {
-    local sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch conv p id prompt=''
-    IFS=$us read -r sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch <<<"$1"
-    conv=$c1$us$c2$us$c3$us$c4$us$c5$us$c6$us$c7
+    local sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch kept conv p id prompt=''
+    IFS=$us read -r sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch kept <<<"$1"
+    conv=$c1$us$c2$us$c3$us$c4$us$c5$us$c6$us$c7$us$kept
     # Without a session, the agent is known by either one's own conversation.
     id=${c1:-${c3:-$c4}}
     is_open "$id" "$task" "$cwd" && return 0
@@ -158,7 +159,7 @@ up() {
     [ ! -s "$open" ] || mapfile -t records < <(fields <"$open")
     # Each orchestrator's tasks that come back, for reopen to tell it.
     for r in "${records[@]}"; do
-        IFS=$us read -r _ _ _ _ task cwd _ _ _ _ _ _ _ _ _ orch <<<"$r"
+        IFS=$us read -r _ _ _ _ task cwd _ _ _ _ _ _ _ _ _ orch _ <<<"$r"
         [ -n "$task" ] && [ -n "$orch" ] && [ -d "$cwd" ] || continue
         up_owed[$orch]+=" $task,"
     done

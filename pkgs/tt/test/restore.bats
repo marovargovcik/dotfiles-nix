@@ -43,6 +43,22 @@ teardown() {
     eventually codex_ran "$path" "resume $sid carry on"
 }
 
+@test "a task archived on codex before its first prompt comes back on a new conversation, its pickup still waiting" {
+    "$tt" new nux-78-early </dev/null
+    path=$TT_WORKTREES/app/nux-78-early
+    conversation "$path" claudes
+    provider codex
+    agent_in "$(pane_of "$path")"
+    "$tt" switch codex "$(pane_of "$path")" >/dev/null
+    pickup=$(tag "$(pane_of "$path")" @agent_pickup)
+    "$tt" archive "$(window_of "$path")" 2>/dev/null
+    : >"$tmp/codex.log"
+    "$tt" restore NUX-78 </dev/null
+    eventually codex_ran "$path" ""
+    assert_equal "$(tag "$(pane_of "$path")" @agent_pickup)" "$pickup"
+    [ -n "$pickup" ]
+}
+
 @test "a key matches a whole segment of the branch only" {
     run "$tt" restore NUX-1 </dev/null
     assert_failure

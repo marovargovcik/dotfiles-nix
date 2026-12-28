@@ -93,7 +93,8 @@
 #            @agent_switched                                     when tt switch last moved it
 #            @agent_started                                      when tt last started an agent on it, for tt up's record
 #            @agent_recorded                                     the conversation tt up brought it back for
-#            @agent_pickup                                       where the other agent left off, for the next prompt
+#            @agent_pickup                                       where the other agent left off, for the next prompt;
+#                                                                tt up and tt restore keep it
 #
 # The worktree comes back at the same path, so `claude --resume` finds the
 # conversation: Claude Code keys transcripts by directory.
