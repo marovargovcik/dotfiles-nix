@@ -68,7 +68,7 @@ set_aside() {
 # restore; n/total numbers its line. A worktree git won't remove comes back; one half-deleted is reported. Logged
 # first, so a tt killed while git deletes still leaves the task to restore.
 archive() {
-    local w=$1 path repo label conv branch trash
+    local w=$1 path repo label conv branch trash cmd
     IFS=$us read -r path repo label < <(tmux display -p -t "$w" "#{@task_path}$us#{@repo}$us$title")
     conv=$(tmux display -p -t "$w" "$convs$tab$pickup_field")
     [ -n "$path" ] || {
@@ -97,7 +97,8 @@ archive() {
     if ! remove_worktree "$repo" "$path" "[${2:-1/1}] $label ($branch)" && registered "$repo" "$path"; then
         log_forget "$path"
         [ -z "$trash" ] || { mv "$trash/node_modules" "$path/" && rmdir "$trash"; }
-        open_task "$repo" "$path" "$(agent_cmd "$path" resume '')" >/dev/null
+        cmd=$(agent_cmd "$path" resume implementer "$(provider)") || return
+        open_task "$repo" "$path" "$cmd" >/dev/null
         return 1
     fi
     [ -z "$trash" ] || empty_trash "$trash"
@@ -293,13 +294,15 @@ restore() {
 # restore_line <n> <prompt>: the archived task on the log's line n: its worktree back at the same path on the same
 # branch, start_agent's agent resuming on the prompt (taking over, when the task was on the other one); prints the pane.
 restore_line() {
-    local n=$1 prompt=$2 repo branch path session rest pane
+    local n=$1 prompt=$2 repo branch path session rest pane agent launch_model effort
     IFS=$us read -r _ repo branch path session _ rest < <(sed -n "${n}p" "$log" | fields)
     [ -n "$path" ] || die "no archived task on line $n"
+    resolve_role implementer "$(start_agent)"
+    project "$repo" >/dev/null
     git -C "$repo" worktree add -q "$path" "$branch"
     pane=$(open_task "$repo" "$path" '')
     dispatched "$pane" "$prompt"
-    run_agent "$pane" "$(start_agent)" "$prompt" '' "$session$us$rest"
+    run_agent "$pane" "$agent" "$prompt" '' "$session$us$rest" later "$launch_model" "$effort"
     save
     log_drop "$n"
     mux_focus_new "$pane"

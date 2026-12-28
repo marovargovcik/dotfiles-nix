@@ -19,11 +19,12 @@ repo_root() {
 
 # project <root>: the project session of a repo, created with the agent in "orch" if missing.
 project() {
-    local root=$1 s p
+    local root=$1 s p cmd
     s=$(mux_project "$root")
     if [ -z "$s" ]; then
+        cmd=$(agent_cmd "$root" resume orchestrator "$(provider)") || return
         p=$(mux_create_project "$root")
-        mux_run "$p" "$(agent_cmd "$root" resume '')"
+        mux_run "$p" "$cmd"
         s=$(mux_project "$root")
     fi
     echo "$s"
@@ -41,7 +42,7 @@ worktree_path() { echo "$worktrees/${1##*/}/${2//\//-}"; }
 # the shell's prompt); prints the pane.
 open_task() {
     local root=$1 path=$2 cmd=$3 s branch p
-    s=$(project "$root")
+    s=$(project "$root") || return
     branch=$(git -C "$path" branch --show-current)
     p=$(mux_create_task "$s" "$path" "${branch:-${path##*/}}") || return
     [ -z "$cmd" ] || mux_run "$p" "$cmd"
@@ -59,11 +60,12 @@ task_open() { mux_task_paths | grep -xF -- "$1" >/dev/null; }
 # open_worktrees <root>: a window, resuming its conversation, for each of the repo's worktrees without one, in the
 # repo's session, created if there's a window to open. One that fails is reported, and the rest still open.
 open_worktrees() {
-    local root=$1 path
+    local root=$1 path cmd
     while read -r path; do
         is_worktree "$path" || continue
         ! task_open "$path" || continue
-        open_task "$root" "$path" "$(agent_cmd "$path" resume '')" >/dev/null || echo "tt: $path didn't open" >&2
+        cmd=$(agent_cmd "$path" resume implementer "$(provider)") || return
+        open_task "$root" "$path" "$cmd" >/dev/null || echo "tt: $path didn't open" >&2
     done < <(linked_worktrees "$root")
 }
 
@@ -72,7 +74,7 @@ open_worktrees() {
 proj() {
     local dir=$1 root s
     root=$(repo_root "$dir") || die "$dir is not in a git repo"
-    s=$(project "$root")
+    s=$(project "$root") || return
     open_worktrees "$root"
     mux_focus "$s"
 }
@@ -107,7 +109,7 @@ add_worktree() {
 # new [-p prompt] [branch] [base]: a worktree and window for the repo in $PWD, the agent started on the prompt;
 # prints the pane, for whoever handed the task off to follow it with tt read.
 new() {
-    local prompt='' opt OPTIND=1 branch base root path pane agent
+    local prompt='' opt OPTIND=1 branch base root path pane agent launch_model effort
     while getopts p: opt; do
         case $opt in p) prompt=$OPTARG ;; *) exit 2 ;; esac
     done
@@ -118,9 +120,10 @@ new() {
     root=$(repo_root .) || die "not in a git repo"
     path=$(worktree_path "$root" "$branch")
     [ -e "$path" ] && die "$path already exists"
+    resolve_role implementer "$(start_agent)"
+    project "$root" >/dev/null
     add_worktree "$root" "$path" "$branch" "$base"
-    agent=$(start_agent)
-    pane=$(open_task "$root" "$path" "$(resume_cmd "$agent" '' '')")
+    pane=$(open_task "$root" "$path" "$(resume_cmd "$agent" '' '' "$launch_model" "$effort")")
     dispatched "$pane" "$prompt"
     [ -z "$prompt" ] || mux_handoff "$pane" "$agent" "$prompt"
     mux_focus_new "$pane"

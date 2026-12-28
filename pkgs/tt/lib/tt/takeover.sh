@@ -75,7 +75,7 @@ pickup() {
         "$name" "$waiting"
 }
 
-# run_agent <pane> <agent> <prompt> <waiting> <conversations> [how]: starts the agent at the pane's shell prompt on the
+# run_agent <pane> <agent> <prompt> <waiting> <conversations> [how [model [effort]]]: starts the agent at the pane's shell prompt on the
 # pane's conversations ($convs, and $pickup_field from a record), tagging the pane with them. When another agent was on
 # the pane, the pickup ($how: now, limited, later by default; later with a prompt given is now) starts the prompt, or
 # waits in @agent_pickup for the first one; fresh starts a new conversation, with none. The same agent back gets the
@@ -126,5 +126,5 @@ run_agent() {
     # is, so the prompt counts as the orchestrator's (orch_prompted).
     [ -z "$prompt" ] || [ "$from" = "$to" ] || [ -z "$(tmux display -p -t "$pane" '#{@orch}')" ] ||
         [ "$(tmux display -p -t "$pane" '#{@agent_person}')" = 1 ] || tmux set "${p[@]}" @orch_pending 1
-    mux_run "$pane" "$(resume_cmd "$to" "$session" "$prompt")"
+    mux_run "$pane" "$(resume_cmd "$to" "$session" "$prompt" "${@:7}")"
 }

@@ -11,12 +11,13 @@ source "${BASH_SOURCE[0]%/*}/project.sh"
 # its pane. From a key binding (run-shell) there is no tty: the client is named, and its person gets the active
 # provider; an agent that runs it gets its own kind (start_agent).
 new_orch() {
-    local root s pane agent
+    local root s pane agent cmd
     root=$(repo_root "${1:-.}") || die "not in a git repo"
+    if [ -n "${2:-}" ]; then agent=$(provider); else agent=$(start_agent); fi
+    cmd=$(agent_cmd "$root" new orchestrator "$agent")
     s=$(project "$root")
     pane=$(mux_create_orch "$s" "$root")
-    if [ -n "${2:-}" ]; then agent=$(provider); else agent=$(start_agent); fi
-    mux_run "$pane" "$(agent_cmd "$root" new '' "$agent")"
+    mux_run "$pane" "$cmd"
     if [ -n "${2:-}" ]; then
         tmux switch-client -c "$2" -t "$pane" \; select-window -t "$pane"
     else

@@ -54,6 +54,27 @@ set_model() {
     if [ -n "$2" ]; then echo "$2" >"$model_dir/$1"; else rm -f "$model_dir/$1"; fi
 }
 
+# resolve_role <role> <fallback agent>: sets the caller's agent, launch_model and effort.
+resolve_role() {
+    local role=$1 fallback=$2 config=${XDG_CONFIG_HOME:-$HOME/.config}/tt/roles.json row=
+    local configured_agent
+    if [ -n "$role" ] && [ -e "$config" ]; then
+        row=$(jq -ers --arg role "$role" '
+            def optional($pattern): . == null or (type == "string" and test($pattern));
+            if length != 1 or (.[0] | type) != "object" then error("expected one object") else .[0] end
+            | .[$role] | if . == null then {} else . end
+            | if type == "object" and (.provider | optional("\\A(claude|codex)\\z"))
+                and (.model | optional("\\A[a-zA-Z0-9][a-zA-Z0-9._:/-]*\\z"))
+                and (.effort | optional("\\A[a-zA-Z0-9][a-zA-Z0-9_-]*\\z"))
+              then [.provider, .model, .effort] | @tsv
+              else error("invalid role settings") end
+        ' "$config") || die "$config: invalid settings for $role"
+    fi
+    IFS=$us read -r configured_agent launch_model effort <<<"${row//$tab/$us}"
+    agent=${configured_agent:-$fallback}
+    [ -n "$launch_model" ] || launch_model=$(model "$agent")
+}
+
 # codex_models [all]: Codex's models from its cache, a line each: slug, then name and description, tab-separated; the
 # ones its picker lists, or all of them. Nothing without the cache.
 codex_models() {
@@ -99,29 +120,47 @@ session_in() {
 # decides.
 codex_flags="-s danger-full-access -a on-request -c 'approvals_reviewer=\"auto_review\"'"
 
-# resume_cmd <agent> <session> <prompt>: the command that starts the agent on its model, resuming the session if there is one
-# (for codex, --last resumes its newest in the directory).
-resume_cmd() {
-    local agent=$1 session=$2 prompt=$3 m
-    m=$(model "$agent")
+# role_flags <agent> <model> <effort>: sets the caller's flags array.
+role_flags() {
+    local agent=$1 m=$2 effort=$3
+    flags=()
     case $agent in
-    codex) printf 'codex%s %s%s%s%s' "${session:+ resume}" "$codex_flags" "${m:+ -m $(printf %q "$m")}" \
-        "${session:+ $session}" "$(prompt_arg "$prompt")" ;;
-    *) printf 'claude%s%s%s' "${m:+ --model $(printf %q "$m")}" "${session:+ --resume $session}" \
-        "$(prompt_arg "$prompt")" ;;
+    codex)
+        [ -z "$m" ] || flags+=(-m "$m")
+        [ -z "$effort" ] || flags+=(-c "model_reasoning_effort=\"$effort\"")
+        ;;
+    claude)
+        [ -z "$m" ] || flags+=(--model "$m")
+        [ -z "$effort" ] || flags+=(--effort "$effort")
+        ;;
     esac
 }
 
-# agent_cmd <dir> <resume|new> <prompt> [agent]: the command that starts the agent (the active provider's unless
-# given) in a directory, resuming its newest conversation there if asked. Codex finds its own: its history is a
-# database, not files.
+# resume_cmd <agent> <session> <prompt> [model [effort]]: an explicit switch uses the provider's usual model.
+resume_cmd() {
+    local agent=$1 session=$2 prompt=$3 m=${4-$(model "$1")}
+    local flags
+    role_flags "$agent" "$m" "${5:-}"
+    case $agent in
+    codex) printf 'codex%s %s' "${session:+ resume}" "$codex_flags" ;;
+    *) printf 'claude' ;;
+    esac
+    [ "${#flags[@]}" -eq 0 ] || printf ' %q' "${flags[@]}"
+    if [ -n "$session" ]; then
+        [ "$agent" = codex ] || printf ' --resume'
+        printf ' %q' "$session"
+    fi
+    prompt_arg "$prompt"
+}
+
+# agent_cmd <dir> <resume|new> <role> <fallback agent>: starts a role, resuming its newest conversation if asked.
 agent_cmd() {
-    local dir=$1 resume=$2 prompt=$3 agent=${4:-} session=
-    [ -n "$agent" ] || agent=$(provider)
+    local dir=$1 resume=$2 agent launch_model effort session=
+    resolve_role "$3" "$4"
     if [ "$resume" = resume ]; then
         if [ "$agent" = codex ]; then session=--last; else session=$(session_in "$dir"); fi
     fi
-    resume_cmd "$agent" "$session" "$prompt"
+    resume_cmd "$agent" "$session" '' "$launch_model" "$effort"
 }
 
 # agent_proc <agent>: the nearest agent process above this hook: pid, process group, and its terminal's foreground

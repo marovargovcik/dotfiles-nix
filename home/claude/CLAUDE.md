@@ -1,7 +1,7 @@
 # Working inside tt
 
 Inside tmux (`$TMUX` set), work that will end in commits runs as a **tt task**: its own worktree, tmux window and
-Claude session. A session already in a task's worktree does that task in place; any other work it is asked to start,
+agent session. A session already in a task's worktree does that task in place; any other work it is asked to start,
 including a follow-up, becomes a new task: `tt new -p "<hand-off>" <branch> [base]` from any checkout of the
 repo.
 
@@ -9,6 +9,28 @@ One branch, one worktree. This session commits only to the branch its worktree w
 gets commits, including branches split out of this one or stacked on it, starts with `tt new` and is built in
 that task's session; this session hands off and stops. Splitting a PR: this session plans the split and creates the
 tickets; each slice is built in its own task, with a hand-off naming its base branch and what goes in it.
+
+## Agent roles
+
+`tt` reads `roles.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/tt/` when it starts an agent for a role. To use
+Codex GPT-6.2-Sol at medium effort for new and reopened orchestrators while Claude Code usage is limited, put this
+in that file, keeping any other role entries you already have.
+
+```json
+{
+  "orchestrator": { "provider": "codex", "model": "gpt-6.2-sol", "effort": "medium" }
+}
+```
+
+`implementer` and `reviewer` take the same fields, independently. Set `provider` to `claude` or `codex`, with a
+model and effort supported by that CLI. Omitted fields use the usual provider, its tt model, and the CLI effort
+default, respectively. When reopening or restoring, tt uses the current role settings and resumes or hands over
+the saved conversation. An explicit `tt switch` still takes effect immediately on the panes it moves.
+
+For an independent review when the project calls for one, run `tt review <base> <head> "<hand-off>"` in the task
+worktree after committing. Use the exact base and head commits and give only the requirements and review focus.
+The fresh reviewer receives the diff and hand-off and prints findings. The session is read-only and has no worker
+conversation. Use the findings to decide what needs fixing, then record them where the project says.
 
 ## Where a request belongs
 

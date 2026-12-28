@@ -16,7 +16,7 @@ setup_tt() {
     for var in $(compgen -e GIT_); do unset "$var"; done
     tmp=$(realpath "$BATS_TEST_TMPDIR")
     export HOME=$tmp/home
-    export XDG_STATE_HOME=$HOME/.local/state XDG_CACHE_HOME=$HOME/.cache XDG_RUNTIME_DIR=$tmp/run
+    export XDG_CONFIG_HOME=$HOME/.config XDG_STATE_HOME=$HOME/.local/state XDG_CACHE_HOME=$HOME/.cache XDG_RUNTIME_DIR=$tmp/run
     export TT_WORKTREES=$tmp/worktrees TMPDIR=$tmp/tmp GIT_CONFIG_GLOBAL=$HOME/.gitconfig
     # A short path: a socket's can't be over about 100 bytes.
     TMUX_TMPDIR=$(mktemp -d /tmp/tt-test.XXXXXX)
@@ -96,7 +96,8 @@ stub_codex() {
     stub codex 'args=()
 while [ $# -gt 0 ]; do
     case $1 in
-    -s | -a | -c) shift ;;
+    -c) printf "%s\t%s\n" "$PWD" "$2" >>"'"$tmp"'/codex.config" && shift ;;
+    -s | -a) shift ;;
     -m) printf "%s\t%s\n" "$PWD" "$2" >>"'"$tmp"'/codex.model" && shift ;;
     *) args+=("$1") ;;
     esac

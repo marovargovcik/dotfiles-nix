@@ -59,15 +59,18 @@ is_open() {
 # prints it. A new session's own orch takes the first orchestrator; with none recorded, it resumes the newest
 # conversation, as tt proj does.
 project_pane() {
-    local repo=$1 role=$2 task=$3 cwd=$4 s p
+    local repo=$1 role=$2 task=$3 cwd=$4 s p cmd
     s=$(mux_project "$repo")
     if [ -z "$s" ]; then
+        if [ "$role" != orchestrator ]; then
+            cmd=$(agent_cmd "$repo" resume orchestrator "$(provider)") || return
+        fi
         p=$(mux_create_project "$repo")
         if [ "$role" = orchestrator ]; then
             echo "$p"
             return
         fi
-        mux_run "$p" "$(agent_cmd "$repo" resume '')"
+        mux_run "$p" "$cmd"
         s=$(mux_project "$repo")
     fi
     if [ "$role" = orchestrator ]; then
@@ -96,7 +99,7 @@ plain_pane() {
 # its id, a task the orchestrator it reports to; an orchestrator whose tasks came back ($up_owed) starts on a prompt
 # saying so (up_prompt).
 reopen() {
-    local sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch kept conv p id prompt=''
+    local sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch kept conv p id prompt='' agent launch_model effort
     IFS=$us read -r sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch kept <<<"$1"
     conv=$c1$us$c2$us$c3$us$c4$us$c5$us$c6$us$c7$us$kept
     # Without a session, the agent is known by either one's own conversation.
@@ -104,8 +107,10 @@ reopen() {
     is_open "$id" "$task" "$cwd" && return 0
     [ -d "$cwd" ] || return 0
     [ -z "$task" ] || is_worktree "$cwd" || return 0
+    [ -z "$role" ] && [ -n "$task" ] && role=implementer
+    resolve_role "$role" "$(provider)"
     if [ "$kind" = agent ] && [ -d "$repo" ]; then
-        p=$(project_pane "$repo" "$role" "$task" "$cwd")
+        p=$(project_pane "$repo" "$role" "$task" "$cwd") || return
     else
         p=$(plain_pane "$sname" "$cwd")
     fi
@@ -113,12 +118,12 @@ reopen() {
     # Tagged now, not when the agent's hook says so seconds later: another tt up meanwhile would open it twice. Its
     # session only when that's the agent's that starts: the other one's would be recorded as its own.
     [ -z "$id" ] || tmux set -p -t "$p" @agent_recorded "$id"
-    [ -z "$c1" ] || [ "${c2:-claude}" != "$(provider)" ] || tmux set -p -t "$p" @agent_session "$c1"
+    [ -z "$c1" ] || [ "${c2:-claude}" != "$agent" ] || tmux set -p -t "$p" @agent_session "$c1"
     [ "$role" != orchestrator ] || [ -z "$oid" ] || tmux set -w -t "$p" @orch_id "$oid"
     [ -z "$orch" ] || tmux set -w -t "$p" @orch "$orch"
     [ "$role" != orchestrator ] || [ -z "$oid" ] || [ -z "${up_owed[$oid]:-}" ] ||
-        prompt=$(up_prompt "${up_owed[$oid]%,}" "$(provider)")
-    run_agent "$p" "$(provider)" "$prompt" '' "$conv"
+        prompt=$(up_prompt "${up_owed[$oid]%,}" "$agent")
+    run_agent "$p" "$agent" "$prompt" '' "$conv" later "$launch_model" "$effort"
 }
 
 # up_prompt <tasks> <agent>: what an orchestrator whose tasks came back is told first.
