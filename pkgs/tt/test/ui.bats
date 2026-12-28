@@ -252,6 +252,78 @@ order_is() { [ "$("$tt" order | tr '\n' ' ')" = "$1" ]; }
     eventually listed
 }
 
+# build <name>: another build of tt, a copy at a path of its own as in the Nix store; prints its tt.
+build() {
+    mkdir -p "$tmp/$1"
+    cp -r "$BATS_TEST_DIRNAME/../bin" "$BATS_TEST_DIRNAME/../lib" "$tmp/$1/"
+    echo "$tmp/$1/bin/tt"
+}
+
+# serves <tt>: whether the ui's pane runs that tt.
+serves() { ps -o args= -p "$(tag tt-ui pane_pid)" | grep -qF "$1 _ui-serve"; }
+
+# client <session>: a terminal attached to the session, in a window of a tmux server of its own; prints its name.
+client() {
+    tmux -L outer -f /dev/null new-session -d -x 150 -y 40 "env -u TMUX tmux -L default attach -t '=$1'"
+    eventually on "$1"
+    tmux list-clients -F '#{client_name}'
+}
+
+# on <session>: whether the client shows the session.
+on() { [ "$(tmux list-clients -F '#{session_name}')" = "$1" ]; }
+
+@test "after a rebuild, tt ui starts the picker again with the new build, then shows it; esc goes back" {
+    rm "$tmp/bin/fzf"
+    old=$(build old)
+    new=$(build new)
+    "$old" up
+    eventually listed
+    serves "$old"
+    client=$(client app)
+    pid=$(tag tt-ui pane_pid)
+    "$old" ui order "$client"
+    assert on tt-ui
+    # While a client shows it, it's left alone.
+    "$new" up
+    "$new" ui find "$client"
+    assert_equal "$(tag tt-ui pane_pid)" "$pid"
+    tmux send-keys -t tt-ui Escape
+    eventually on app
+    "$new" ui order "$client"
+    serves "$new"
+    assert on tt-ui
+    assert_equal "$(tag tt-ui @tt_ui_client)" "$client"
+    eventually shows tt-ui 'j/k: down/up'
+    tmux send-keys -t tt-ui Escape
+    eventually on app
+    # The same build again: the picker stays as it is.
+    pid=$(tag tt-ui pane_pid)
+    "$new" up
+    "$new" ui find "$client"
+    assert_equal "$(tag tt-ui pane_pid)" "$pid"
+}
+
+@test "up starts a picker of an older build again, but not one archiving a task" {
+    rm "$tmp/bin/fzf"
+    old=$(build old)
+    new=$(build new)
+    "$old" up
+    eventually listed
+    pid=$(tag tt-ui pane_pid)
+    # Archive's enter, at work on the ui's terminal.
+    stub_script "$tmp/busy" 'sleep 100'
+    tmux send-keys -t tt-ui M-3
+    eventually shows tt-ui 'ctrl-a: all'
+    curl -s --unix-socket "$ui/ui.sock" http://localhost -d "execute($tmp/busy _ui-archive @1)"
+    eventually pgrep -f "$tmp/busy _ui-archive"
+    "$new" up
+    assert_equal "$(tag tt-ui pane_pid)" "$pid"
+    pkill -f "$tmp/busy _ui-archive"
+    "$new" up
+    eventually serves "$new"
+    eventually listed
+}
+
 @test "a tab shows at once, listing only loading, then its rows; closing empties the list" {
     rm "$tmp/bin/fzf"
     "$tt" up

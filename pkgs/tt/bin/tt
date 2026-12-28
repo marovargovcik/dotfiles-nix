@@ -85,6 +85,7 @@
 #
 # Tags, never window names or indexes, say what is what:
 #   session  @kind agent, @repo <main checkout>   the rest of tmux stays plain tmux
+#   session  @tt_ui_build <path>                  on tt-ui: the tt that started it, for a rebuilt one to notice
 #   window   @role orchestrator                   "orch", in the main checkout; any number of them
 #   window   @task <branch>, @task_path <path>    a task
 #   window   @tt_pr, @tt_pr_tab                   the task's pull request, set by the refresh (pr.sh)
@@ -183,7 +184,7 @@ _ui-archive) ui_archive "${@:2}" ;;
 _ui-restore) ui_restore "$2" ;;
 _ui-key) ui_key "${@:2}" ;;
 *)
-    sed -n '5,60s/^# \{0,1\}//p' "$0" >&2
+    sed -n '5,/^#$/s/^# \{0,1\}//p' "$0" >&2
     exit 2
     ;;
 esac

@@ -5,7 +5,8 @@
 # one would hold a second tmux client attached to the session, and tmux waits 500ms after each esc there, for
 # answers the popup never gives to its queries. A tab change is fzf actions (new rows, header and key bindings), not
 # a new picker. Rows stay current through tt _notify while the ui is open; closed, it lists nothing, so it opens on
-# nothing stale.
+# nothing stale. Its keys run the tt that started it, by its path in the Nix store: after a rebuild, the next tt ui or
+# tt up starts it again (ui_stale).
 #
 # find starts without a query: every row has a code (0-9, then a-z, top down), and typing one goes to that row; / starts
 # a search, and esc ends it. A go switches the client the ui was opened on (switch-client -c) to the row.
@@ -408,12 +409,31 @@ ui_post() { curl -s -o /dev/null --max-time 2 --unix-socket "$ui_sock" http://lo
 # ui_running: whether the ui's fzf answers on its socket.
 ui_running() { [ -S "$ui_sock" ] && curl -s -o /dev/null --max-time 1 --unix-socket "$ui_sock" http://localhost; }
 
-# ui_start [--wait]: starts the ui's session, unless it's there; --wait waits for its fzf to listen. The session has
-# no status line, and a client that lands on it without tt ui (its own session killed) moves on to the next one.
+# ui_stale: whether the ui's session runs another build of tt than this one (@tt_ui_build) and can be started again
+# now: no client shows it, and it isn't archiving or restoring a task, which that would cut off.
+ui_stale() {
+    local build clients tty
+    IFS=$us read -r build clients tty < <(tmux display -p -t "=$ui_session:" \
+        "#{@tt_ui_build}$us#{session_attached}$us#{pane_tty}")
+    [ "$build" != "$src" ] && [ "$clients" = 0 ] || return 1
+    ! pgrep -t "${tty#/dev/}" -f ' _ui-(archive|restore) ' >/dev/null
+}
+
+# ui_start [--wait]: starts the ui's session, unless it's there and not stale; --wait waits for its fzf to listen. A
+# stale one gets its program started again in the same pane, so the session stays, with who opened it. The session
+# has no status line, and a client that lands on it without tt ui (its own session killed) moves on to the next one.
 ui_start() {
-    local i
-    if ! tmux has-session -t "=$ui_session" 2>/dev/null; then
-        mux_new_session -d -s "$ui_session" -x 200 -y 50 "exec $(printf %q "$src") _ui-serve" \; set status off
+    local i serve
+    serve="exec $(printf %q "$src") _ui-serve"
+    if tmux has-session -t "=$ui_session" 2>/dev/null; then
+        if ui_stale; then
+            # The old fzf's socket goes first, so --wait hears from the new one only.
+            rm -f "$ui_sock"
+            tmux respawn-pane -k -t "=$ui_session:" -c "$HOME" "$serve" \; \
+                set -t "=$ui_session:" @tt_ui_build "$src"
+        fi
+    else
+        mux_new_session -d -s "$ui_session" -x 200 -y 50 "$serve" \; set status off \; set @tt_ui_build "$src"
         local landed="#{&&:#{==:#{session_name},$ui_session},#{!=:#{client_name},#{@tt_ui_client}}}"
         tmux set-hook -g 'client-session-changed[90]' "if -F '$landed' 'switch-client -n'"
     fi
@@ -466,14 +486,15 @@ ui_serve() {
 }
 
 # ui_open [tab] [client] [pane]: shows the ui on the tab (find by default), for the client and the pane it was opened
-# from (the current ones by default), starting it if it isn't running. On a client in the ui already, only the tab
-# changes. Pull requests over a minute old are fetched again, and the rows reload when they're in.
+# from (the current ones by default), starting it if it isn't running, or runs an older build. On a client in
+# the ui already, only the tab changes. Pull requests over a minute old are fetched again, and the rows reload when
+# they're in.
 ui_open() {
     local which=${1:-find} client=${2:-} pane=${3:-} on_ui width a
     [ -n "${TMUX:-}" ] || [ -n "$client" ] || die "ui runs in tmux"
     [ -n "$client" ] || client=$(tmux display -p '#{client_name}')
     [ -n "$pane" ] || pane=$(tmux list-clients -f "#{==:#{client_name},$client}" -F '#{pane_id}')
-    tmux has-session -t "=$ui_session" 2>/dev/null || ui_start --wait
+    if ! tmux has-session -t "=$ui_session" 2>/dev/null || ui_stale; then ui_start --wait; fi
     IFS=$us read -r on_ui width < <(tmux list-clients -f "#{==:#{client_name},$client}" \
         -F "#{==:#{session_name},$ui_session}$us#{client_width}")
     [ -n "$width" ] || die "no client $client"
