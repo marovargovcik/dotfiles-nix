@@ -9,7 +9,8 @@ log=${XDG_STATE_HOME:-$HOME/.local/state}/tt/archive.tsv
 trash_root=${XDG_CACHE_HOME:-$HOME/.cache}/tt/trash
 # The order tt ui's find lists sessions in, a name per line (tt order).
 order=${XDG_STATE_HOME:-$HOME/.local/state}/tt/session-order
-# What tt up reopens: a line per agent pane, rewritten on every agent state change.
+# What tt up reopens, before the worktrees left: a line per agent pane, rewritten on every agent state change and move
+# to the other agent.
 open=${XDG_STATE_HOME:-$HOME/.local/state}/tt/open.tsv
 # The agent new panes start: claude, or what tt switch last set.
 provider_file=${XDG_STATE_HOME:-$HOME/.local/state}/tt/provider

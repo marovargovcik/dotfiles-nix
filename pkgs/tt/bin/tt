@@ -3,8 +3,9 @@
 # own git worktree with an agent running in it: Claude Code, or Codex.
 #
 #   tt up                              reopens what was open (after a reboot or a killed server): every session's
-#                                      agent windows, each resuming its own conversation, and starts tt ui; tmux
-#                                      runs it on start
+#                                      agent windows, each resuming its own conversation, then a window for every
+#                                      other worktree, its window closed by hand or not: only tt archive makes one
+#                                      go. Starts tt ui too; tmux runs it on start
 #   tt ui [tab] [client] [pane]        tt's pickers as tabs of one fzf: find, agents, archive, restore, order
 #                                      (alt-1..5, ctrl-h/ctrl-l). It keeps running in the session tt-ui, which
 #                                      the client switches to, so it opens at once; esc switches back. find:
@@ -90,6 +91,8 @@
 #   pane     @agent, @agent_state, @agent_seen, @agent_session, @agent_since   set by the agent's hooks
 #            @agent_session_<agent>, @agent_transcript_<agent>   each agent's own, for tt switch to come back to
 #            @agent_switched                                     when tt switch last moved it
+#            @agent_started                                      when tt last started an agent on it, for tt up's record
+#            @agent_recorded                                     the conversation tt up brought it back for
 #            @agent_pickup                                       where the other agent left off, for the next prompt
 #
 # The worktree comes back at the same path, so `claude --resume` finds the
@@ -179,7 +182,7 @@ _ui-archive) ui_archive "${@:2}" ;;
 _ui-restore) ui_restore "$2" ;;
 _ui-key) ui_key "${@:2}" ;;
 *)
-    sed -n '5,59s/^# \{0,1\}//p' "$0" >&2
+    sed -n '5,60s/^# \{0,1\}//p' "$0" >&2
     exit 2
     ;;
 esac

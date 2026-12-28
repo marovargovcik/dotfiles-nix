@@ -1,9 +1,12 @@
 # shellcheck shell=bash
-# tt up: reopens every agent pane recorded in $open, each resuming its own conversation. save keeps that record.
+# tt up: reopens every agent pane recorded in $open, each resuming its own conversation, then every worktree still
+# without a window: one goes only when it's archived. save keeps that record.
 
 [ -z "${tt_lib_up:-}" ] || return 0
 tt_lib_up=1
 
+# shellcheck source=project.sh
+source "${BASH_SOURCE[0]%/*}/project.sh"
 # shellcheck source=takeover.sh
 source "${BASH_SOURCE[0]%/*}/takeover.sh"
 # shellcheck source=ui.sh
@@ -16,24 +19,40 @@ restoring() { [ -d "$lock" ] && [ -z "$(find "$lock" -maxdepth 0 -mmin +2)" ]; }
 
 # save: records every agent pane for tt up: session, its @kind and @repo, window @role, @task and name (one tmux
 # names itself after its program is left out), directory, conversations ($convs), an orchestrator's id and the
-# orchestrator a task reports to (wait.sh). Not while tt up is restoring: the record would hold only what's back so
-# far. A failed list (the server going down) leaves the record as it was.
+# orchestrator a task reports to (wait.sh). An agent pane has a session, or an agent running without one yet (Codex
+# starts its session at its first prompt), or one started within the last minute (@agent_started), which may not run
+# yet. Not while tt up is restoring: the record would hold only what's back so far. A failed list (the server going
+# down) leaves the record as it was.
 save() {
     restoring && return 0
     local format
-    format=$(formats '#{session_name}' '#{@kind}' '#{@repo}' '#{@role}' '#{@task}' '#{pane_current_path}' \
-        '#{?automatic-rename,,#{window_name}}' "$convs" '#{@orch_id}' '#{@orch}')
+    format=$(formats "#{?#{@agent_session},1,$live}" '#{@agent_started}' '#{session_name}' '#{@kind}' \
+        '#{@repo}' '#{@role}' '#{@task}' '#{pane_current_path}' '#{?automatic-rename,,#{window_name}}' "$convs" \
+        '#{@orch_id}' '#{@orch}')
     mkdir -p "${open%/*}"
     tmux list-panes -a -F "$format" >"$open.$$" 2>/dev/null &&
-        awk -F'\t' '$8 != ""' "$open.$$" >"$open.$$.f" && mv "$open.$$.f" "$open"
+        awk -F'\t' -v now="$(date +%s)" '$1 == 1 || now - $2 < 60' "$open.$$" | cut -f3- >"$open.$$.f" &&
+        mv "$open.$$.f" "$open"
     rm -f "$open.$$"
 }
 
-# is_open <session> <task> <cwd>: whether a recorded pane is open already: its conversation, or its task's window.
+# is_open <conversation> <task> <cwd>: whether a recorded pane is open already: a pane has its conversation (its
+# agent's, or the one it was recorded with), or its task a window. A record with no conversation (an agent that never got
+# a prompt) and no task has only its directory to go by: it's open when there are as many panes there with an agent
+# and no session as such records so far ($up_blank).
 is_open() {
-    local id=$1 task=$2 cwd=$3
-    tmux list-panes -a -F '#{@agent_session}' 2>/dev/null | grep -qxF "$id" && return 0
-    [ -n "$task" ] && mux_task_paths | grep -qxF "$cwd"
+    local id=$1 task=$2 cwd=$3 n
+    if [ -n "$id" ]; then
+        tmux list-panes -a -F "$(printf '%s\n' '#{@agent_session}' '#{@agent_session_claude}' \
+            '#{@agent_session_codex}' '#{@agent_recorded}')" 2>/dev/null | grep -xF -- "$id" >/dev/null && return 0
+    elif [ -z "$task" ]; then
+        up_blank[$cwd]=$((${up_blank[$cwd]:-0} + 1))
+        n=$(tmux list-panes -a -F "#{?#{@agent_session},,#{?#{@agent},#{pane_current_path},}}" 2>/dev/null |
+            grep -cxF -- "$cwd") || true
+        [ "${n:-0}" -ge "${up_blank[$cwd]}" ]
+        return
+    fi
+    [ -n "$task" ] && task_open "$cwd"
 }
 
 # project_pane <repo> <role> <task> <cwd>: a new pane in the repo's project session for a recorded agent pane;
@@ -76,19 +95,24 @@ plain_pane() {
 # its id, a task the orchestrator it reports to; an orchestrator whose tasks came back ($up_owed) starts on a prompt
 # saying so (up_prompt).
 reopen() {
-    local sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch conv p prompt=''
+    local sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch conv p id prompt=''
     IFS=$us read -r sname kind repo role task cwd wname c1 c2 c3 c4 c5 c6 c7 oid orch <<<"$1"
     conv=$c1$us$c2$us$c3$us$c4$us$c5$us$c6$us$c7
-    is_open "$c1" "$task" "$cwd" && return 0
+    # Without a session, the agent is known by either one's own conversation.
+    id=${c1:-${c3:-$c4}}
+    is_open "$id" "$task" "$cwd" && return 0
     [ -d "$cwd" ] || return 0
+    [ -z "$task" ] || is_worktree "$cwd" || return 0
     if [ "$kind" = agent ] && [ -d "$repo" ]; then
         p=$(project_pane "$repo" "$role" "$task" "$cwd")
     else
         p=$(plain_pane "$sname" "$cwd")
     fi
     [ -z "$wname" ] || tmux rename-window -t "$p" "$wname"
-    # Tagged now, not when the agent's hook says so seconds later: another tt up meanwhile would open it twice.
-    tmux set -p -t "$p" @agent_session "$c1"
+    # Tagged now, not when the agent's hook says so seconds later: another tt up meanwhile would open it twice. Its
+    # session only when that's the agent's that starts: the other one's would be recorded as its own.
+    [ -z "$id" ] || tmux set -p -t "$p" @agent_recorded "$id"
+    [ -z "$c1" ] || [ "${c2:-claude}" != "$(provider)" ] || tmux set -p -t "$p" @agent_session "$c1"
     [ "$role" != orchestrator ] || [ -z "$oid" ] || tmux set -w -t "$p" @orch_id "$oid"
     [ -z "$orch" ] || tmux set -w -t "$p" @orch "$orch"
     [ "$role" != orchestrator ] || [ -z "$oid" ] || [ -z "${up_owed[$oid]:-}" ] ||
@@ -103,19 +127,35 @@ up_prompt() {
         " it on. Then $(wait_how "$2")."
 }
 
-# up: starts tt ui, then reopens every recorded agent pane. One at a time:
-# the first session this creates starts the server, whose config runs tt up as well (and so starts tt ui; without a
-# server, nothing here does). A lock left by a killed run expires. Run from a terminal outside tmux, it attaches to
-# what came back.
+# worktree_repos <record...>: the main checkouts of the repos that can have worktrees: the ones recorded, and those of
+# tt's own worktrees ($worktrees/<repo>/<branch>).
+worktree_repos() {
+    local r kind repo dir
+    {
+        for r; do
+            IFS=$us read -r _ kind repo _ <<<"$r"
+            [ "$kind" != agent ] || [ ! -d "$repo" ] || echo "$repo"
+        done
+        for dir in "$worktrees"/*/*/; do
+            dir=${dir%/}
+            ! is_worktree "$dir" || repo_root "$dir" || true
+        done
+    } | awk '!seen[$0]++'
+}
+
+# up: starts tt ui, then reopens every recorded agent pane, and opens a window for every worktree left without one
+# (its window was closed, or its agent never recorded). One at a time: the first session this creates starts the
+# server, whose config runs tt up as well (and so starts tt ui; without a server, nothing here does). A lock left by a
+# killed run expires. Run from a terminal outside tmux, it attaches to what came back.
 up() {
     ! tmux has-session 2>/dev/null || ui_start
-    [ -s "$open" ] || return 0
+    mkdir -p "${open%/*}"
     find "$lock" -maxdepth 0 -mmin +2 -exec rmdir {} \; 2>/dev/null || true
     mkdir "$lock" 2>/dev/null || return 0
     trap 'rmdir "$lock" 2>/dev/null' EXIT
-    local records r task cwd orch
-    local -A up_owed=()
-    mapfile -t records < <(fields <"$open")
+    local records=() repos r task cwd orch first
+    local -A up_owed=() up_blank=()
+    [ ! -s "$open" ] || mapfile -t records < <(fields <"$open")
     # Each orchestrator's tasks that come back, for reopen to tell it.
     for r in "${records[@]}"; do
         IFS=$us read -r _ _ _ _ task cwd _ _ _ _ _ _ _ _ _ orch <<<"$r"
@@ -125,8 +165,12 @@ up() {
     for r in "${records[@]}"; do
         reopen "$r"
     done
-    if [ -z "${TMUX:-}" ] && [ -t 0 ] && tmux has-session 2>/dev/null; then
+    mapfile -t repos < <(worktree_repos "${records[@]}")
+    for r in "${repos[@]}"; do
+        open_worktrees "$r"
+    done
+    if [ -z "${TMUX:-}" ] && [ -t 0 ] && first=$(session_order 2>/dev/null | head -1) && [ -n "$first" ]; then
         rmdir "$lock" && trap - EXIT
-        exec tmux attach -t "=$(session_order | head -1)"
+        exec tmux attach -t "=$first"
     fi
 }

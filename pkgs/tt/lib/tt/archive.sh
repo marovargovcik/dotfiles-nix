@@ -9,6 +9,7 @@ tt_lib_archive=1
 source "${BASH_SOURCE[0]%/*}/project.sh"
 # shellcheck source=takeover.sh
 source "${BASH_SOURCE[0]%/*}/takeover.sh"
+# save is up.sh's: bin/tt sources both.
 
 # log_locked <command...>: runs the command while no other archive changes the log (they run side by side). mkdir
 # makes the lock atomically; one a killed tt left is taken over after five seconds.
@@ -298,6 +299,7 @@ restore_line() {
     pane=$(open_task "$repo" "$path" '')
     dispatched "$pane" "$prompt"
     run_agent "$pane" "$(start_agent)" "$prompt" '' "$session$us$rest"
+    save
     log_drop "$n"
     mux_focus_new "$pane"
     echo "$pane"

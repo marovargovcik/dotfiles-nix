@@ -75,7 +75,8 @@ pickup() {
 # now, limited, later by default; later with a prompt given is now) starts the prompt, or waits in @agent_pickup for
 # the first one; fresh starts a new conversation, with none. The switch's time is kept for the next one. The pane is
 # tagged with the agent here, not left to its start hook: Codex runs that only at its first prompt, and an untagged
-# pane is no agent's to tt (tt switch would pass it by). Its session stays unset, so the start still claims the pane.
+# pane is no agent's to tt (tt switch would pass it by). Its session stays unset, so the start still claims the pane;
+# @agent_started has save (up.sh) record it meanwhile.
 run_agent() {
     local pane=$1 to=$2 prompt=$3 waiting=$4 how=${6:-later} cur from sc sx tc tx since session transcript now
     local later='' p=(-p -t "$1")
@@ -112,7 +113,7 @@ run_agent() {
     fi
     tmux set "${p[@]}" @agent "$to" \; set "${p[@]}" @agent_session_claude "$sc" \; set "${p[@]}" @agent_session_codex "$sx" \; \
         set "${p[@]}" @agent_transcript_claude "$tc" \; set "${p[@]}" @agent_transcript_codex "$tx" \; \
-        set "${p[@]}" @agent_switched "${now:-$since}"
+        set "${p[@]}" @agent_switched "${now:-$since}" \; set "${p[@]}" @agent_started "$(date +%s)"
     # Carrying on where the other agent was: a task working for its orchestrator (its person not talking to it) still
     # is, so the prompt counts as the orchestrator's (orch_prompted).
     [ -z "$prompt" ] || [ "$from" = "$to" ] || [ -z "$(tmux display -p -t "$pane" '#{@orch}')" ] ||

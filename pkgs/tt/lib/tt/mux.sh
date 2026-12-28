@@ -75,7 +75,7 @@ mux_create_orch() {
 # mux_create_task <session> <path> <branch>: a task window in a project session; prints its pane.
 mux_create_task() {
     local s=$1 path=$2 branch=$3 out w p
-    out=$(tmux new-window -d -P -F "#{window_id}$us#{pane_id}" -t "$s:" -n "$branch" -c "$path")
+    out=$(tmux new-window -d -P -F "#{window_id}$us#{pane_id}" -t "$s:" -n "$branch" -c "$path") || return
     IFS=$us read -r w p <<<"$out"
     tmux set -w -t "$w" @task "$branch" \; set -w -t "$w" @task_path "$path"
     echo "$p"

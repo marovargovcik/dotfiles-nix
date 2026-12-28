@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# tt up reopens the agent panes that save recorded, each resuming its conversation.
+# tt up reopens the agent panes that save recorded, each resuming its conversation, then every other worktree.
 
 # shellcheck source=helpers.bash
 source "$BATS_TEST_DIRNAME/helpers.bash"
@@ -112,6 +112,117 @@ task::task:$TT_WORKTREES/app/task"
     eventually claude_ran "$tmp" "--resume claude-${plain#%}"
 }
 
+@test "a worktree whose window was closed comes back, whether its repo has a record or not" {
+    git worktree add -q -b outside "$tmp/elsewhere/outside"
+    git_repo lib
+    "$tt" new fix </dev/null
+    conversation "$TT_WORKTREES/lib/fix" newest
+    agent_in "$orch"
+    agent_in "$task"
+    tmux kill-window -t "$(window_of "$TT_WORKTREES/app/task")"
+    tmux kill-session -t lib
+    agent_in "$orch" working
+    run cat "$open"
+    refute_output --partial /task
+    refute_output --partial /lib
+    restart
+    run "$tt" up </dev/null
+    assert_success
+    assert_output ""
+    assert_equal "$(tmux list-windows -t app -F '#{window_name}:#{@task_path}')" "orch:
+outside:$tmp/elsewhere/outside
+task:$TT_WORKTREES/app/task"
+    assert_equal "$(tmux list-windows -t lib -F '#{window_name}:#{@task_path}')" "orch:
+fix:$TT_WORKTREES/lib/fix"
+    eventually claude_ran "$TT_WORKTREES/lib/fix" "--resume newest"
+    # Again, as when tmux's config is read again: nothing opens twice.
+    "$tt" up </dev/null
+    assert_equal "$(tmux list-windows -a -F '#{@task_path}' | grep -c .)" 3
+}
+
+@test "with nothing recorded, the worktrees still come back" {
+    rm -f "$open"
+    restart
+    "$tt" up </dev/null
+    eventually claude_ran "$TT_WORKTREES/app/task" ''
+    assert_equal "$(tmux list-windows -t app | wc -l)" 2
+}
+
+@test "what's left of a worktree no longer one gets no window, recorded or not" {
+    agent_in "$task"
+    git worktree remove "$TT_WORKTREES/app/task"
+    mkdir -p "$TT_WORKTREES/app/task/build" "$TT_WORKTREES/gone/old"
+    restart
+    "$tt" up </dev/null
+    assert_equal "$(window_of "$TT_WORKTREES/app/task")" ""
+}
+
+@test "panes switched to codex and never prompted are recorded, and come back with their conversations" {
+    agent_in "$orch"
+    agent_in "$task"
+    "$tt" switch codex </dev/null
+    eventually runs "$orch" codex
+    eventually runs "$task" codex
+    # Past the first minute, the agent running there keeps it in the record.
+    tmux set -p -t "$orch" @agent_started 1 \; set -p -t "$task" @agent_started 1
+    other=$(tmux new-window -d -P -F '#{pane_id}' -t keep: -c "$tmp" claude)
+    agent_in "$other"
+    assert_equal "$(cut -f4,5,8,9,10 "$open")" "$(printf 'orchestrator\t\t\tcodex\tclaude-%s\n' "${orch#%}")
+$(printf '\ttask\t\tcodex\tclaude-%s\n' "${task#%}")
+$(printf '\t\tclaude-%s\tclaude\tclaude-%s\n' "${other#%}" "${other#%}")"
+    restart
+    "$tt" up </dev/null
+    assert_equal "$(tmux list-windows -t app -F '#{window_name}:#{@agent}:#{@agent_session_claude}')" "orch:codex:claude-${orch#%}
+task:codex:claude-${task#%}"
+    "$tt" up </dev/null
+    assert_equal "$(tmux list-panes -a -f '#{@agent}' | wc -l)" 3
+    # And back on claude, on its own conversation.
+    provider claude
+    "$tt" switch claude "$(pane_of "$TT_WORKTREES/app/task")"
+    eventually claude_ran "$TT_WORKTREES/app/task" "--resume claude-${task#%}"
+}
+
+@test "agents with no conversation at all each come back, once" {
+    for _ in 1 2; do
+        p=$(tmux new-window -d -P -F '#{pane_id}' -t keep: -c "$tmp" codex)
+        eventually runs "$p" codex
+        tmux set -p -t "$p" @agent codex
+    done
+    provider codex
+    agent_in "$orch"
+    restart
+    "$tt" up </dev/null
+    "$tt" up </dev/null
+    assert_equal "$(tmux list-panes -s -t keep -f '#{@agent}' | wc -l)" 2
+}
+
+@test "a shell its agent quit isn't recorded" {
+    agent_in "$orch"
+    printf '{"session_id": "claude-%s"}' "${orch#%}" | TMUX_PANE=$orch "$tt" state clear
+    tmux send-keys -t "$orch" C-c
+    eventually runs "$orch" bash
+    agent_in "$task"
+    assert_equal "$(cut -f5 "$open")" task
+}
+
+@test "a pane up moved to the other agent keeps the first one's conversation as that one's only" {
+    agent_in "$orch"
+    agent_in "$task"
+    provider codex
+    restart
+    "$tt" up </dev/null
+    pane=$(pane_of "$TT_WORKTREES/app/task")
+    assert_equal "$(tag "$pane" @agent_session):$(tag "$pane" @agent_session_claude)" ":claude-${task#%}"
+    "$tt" up </dev/null
+    assert_equal "$(tmux list-windows -t app | wc -l)" 2
+    agent_in "$(tmux display -p -t app:0 '#{pane_id}')" "" codex
+    restart
+    "$tt" up </dev/null
+    eventually codex_ran "$TT_WORKTREES/app/task" ''
+    run codex_ran "$TT_WORKTREES/app/task" "resume claude-${task#%}"
+    assert_failure
+}
+
 @test "what's open already, and a worktree that's gone, stay as they are" {
     agent_in "$orch"
     agent_in "$task"
@@ -142,8 +253,9 @@ task::task:$TT_WORKTREES/app/task"
     assert [ ! -e "$open.lock" ]
 }
 
-@test "up with nothing recorded starts tt ui's session alone" {
+@test "up with nothing recorded and no worktree starts tt ui's session alone" {
     rm -f "$open"
+    git worktree remove "$TT_WORKTREES/app/task"
     restart
     run "$tt" up </dev/null
     assert_success

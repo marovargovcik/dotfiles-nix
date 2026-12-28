@@ -13,6 +13,7 @@ tt_lib_switch=1
 source "${BASH_SOURCE[0]%/*}/takeover.sh"
 # shellcheck source=send.sh
 source "${BASH_SOURCE[0]%/*}/send.sh"
+# save is up.sh's: bin/tt sources both.
 
 # agent_panes: every pane an agent runs in: pane, agent, state, session:window, then its conversations ($convs).
 agent_panes() {
@@ -172,6 +173,8 @@ switch_cmd() {
         pids+=($!)
     done
     for i in "${pids[@]}"; do wait "$i" || rc=1; done
+    # For tt up: Codex's own start hook, which would save, waits for its first prompt.
+    [ ${#pids[@]} -eq 0 ] || save
     pass=()
     [ -z "$self" ] || ! listed "$self" "${fresh[@]}" || pass=(--fresh "$self")
     [ -z "$self" ] || tmux run-shell -b "TMUX_PANE= $(printf %q "$0") switch --force ${pass[*]} $to $self >/dev/null"

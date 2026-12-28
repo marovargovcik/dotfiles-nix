@@ -43,22 +43,37 @@ open_task() {
     local root=$1 path=$2 cmd=$3 s branch p
     s=$(project "$root")
     branch=$(git -C "$path" branch --show-current)
-    p=$(mux_create_task "$s" "$path" "${branch:-${path##*/}}")
+    p=$(mux_create_task "$s" "$path" "${branch:-${path##*/}}") || return
     [ -z "$cmd" ] || mux_run "$p" "$cmd"
     echo "$p"
 }
 
-# proj <dir>: the repo's session, with a window, resuming its conversation, for every worktree without one (after a
-# reboot or a closed window); then goes there.
+# is_worktree <dir>: whether the directory is still a linked worktree's: archived or removed, what's left of one has no
+# .git file.
+is_worktree() { [ -f "$1/.git" ]; }
+
+# task_open <path>: whether a task window has the worktree. Not grep -q: it stops reading at the first match, and under
+# pipefail the SIGPIPE would fail the pipe, and the worktree get a second window.
+task_open() { mux_task_paths | grep -xF -- "$1" >/dev/null; }
+
+# open_worktrees <root>: a window, resuming its conversation, for each of the repo's worktrees without one, in the
+# repo's session, created if there's a window to open. One that fails is reported, and the rest still open.
+open_worktrees() {
+    local root=$1 path
+    while read -r path; do
+        is_worktree "$path" || continue
+        ! task_open "$path" || continue
+        open_task "$root" "$path" "$(agent_cmd "$path" resume '')" >/dev/null || echo "tt: $path didn't open" >&2
+    done < <(linked_worktrees "$root")
+}
+
+# proj <dir>: the repo's session, with a window for every worktree (after a reboot or a closed window); then goes
+# there.
 proj() {
-    local dir=$1 root s path
+    local dir=$1 root s
     root=$(repo_root "$dir") || die "$dir is not in a git repo"
     s=$(project "$root")
-    while read -r path; do
-        [ -d "$path" ] || continue
-        mux_task_paths | grep -qxF "$path" && continue
-        open_task "$root" "$path" "$(agent_cmd "$path" resume '')" >/dev/null
-    done < <(linked_worktrees "$root")
+    open_worktrees "$root"
     mux_focus "$s"
 }
 
