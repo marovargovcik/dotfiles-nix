@@ -183,8 +183,9 @@ in
   # Polling policy: nothing forks on a timer faster than once a minute. Blocks
   # that can react to events do (udev signal, D-Bus, netlink, inotify); the
   # intervals that remain are safety nets. Signals in use: 8 USB (udev rule in
-  # ../hosts/common), 9 caffeine. The order is the bar's left to right; a host
-  # adds its hardware's blocks (battery, backlight) between the two groups.
+  # ../hosts/common), 9 caffeine, 10 torrents (torrents.nix). The order is the
+  # bar's left to right; a host adds its hardware's blocks (battery,
+  # backlight) between the two groups.
   programs.i3status-rust = {
     enable = true;
     bars.top = {
