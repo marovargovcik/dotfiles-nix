@@ -5,6 +5,7 @@
     ./shell.nix
     ./git.nix
     ./desktop.nix
+    ./torrents.nix
     ./tmux.nix
     ./neovim.nix
     ./agents.nix
