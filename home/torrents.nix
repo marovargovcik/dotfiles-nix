@@ -20,7 +20,10 @@ let
     download_dir = downloadDir;
     start_added_torrents = true;
     trash_original_torrent_files = false;
-    # A ratio of zero pauses as soon as the download completes: leech only.
+    # A zero upload limit turns off piece uploads for leeching; ratio zero
+    # then pauses the torrent after completion (on the next 10s rechoke pulse).
+    speed_limit_up = 0;
+    speed_limit_up_enabled = true;
     ratio_limit = 0;
     ratio_limit_enabled = true;
     script_torrent_done_enabled = true;
