@@ -177,6 +177,7 @@ in
     brightnessctl
     wl-clipboard
     libnotify
+    vlc
   ];
 
   # Polling policy: nothing forks on a timer faster than once a minute. Blocks
@@ -346,6 +347,8 @@ in
   # The system's own entries: osConfig's firefox package isn't the installed one.
   xdg.configFile."fuzzel/applications/firefox.desktop".source =
     config.lib.file.mkOutOfStoreSymlink "/run/current-system/sw/share/applications/firefox.desktop";
+  xdg.configFile."fuzzel/applications/vlc.desktop".source =
+    "${pkgs.vlc}/share/applications/vlc.desktop";
 
   # gnome-keyring can't create login.keyring in a missing directory, and a
   # fresh home has none: 1Password's 2FA then never saves.
