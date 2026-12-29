@@ -79,6 +79,7 @@ resolve_role() {
     if [ "$profile" = deepseek ]; then
         agent=claude
         launch_model=${launch_model:-deepseek-flash}
+        effort=${effort:-low}
     else
         [ -n "$launch_model" ] || launch_model=$(model "$agent")
     fi

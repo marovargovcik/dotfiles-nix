@@ -41,7 +41,8 @@ in
       # Each pane in a scope of its own under tt.slice, so systemd-oomd kills
       # the one agent or build eating memory, not the server and every pane
       # with it. tt opens panes without a command, so they all get this.
-      set -g default-command "exec systemd-run --user --scope --quiet --collect --slice=tt.slice bash"
+      # The pane's Bash needs programmable completion and vi editing.
+      set -g default-command "exec systemd-run --user --scope --quiet --collect --slice=tt.slice ${pkgs.bashInteractive}/bin/bash"
       # The server outlives a sway restart; new panes pick up its sockets.
       set -ga update-environment " WAYLAND_DISPLAY SWAYSOCK I3SOCK"
 

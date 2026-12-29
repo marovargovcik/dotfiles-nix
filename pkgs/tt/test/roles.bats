@@ -99,10 +99,12 @@ JSON
     export TMUX_PANE
     TMUX_PANE=$(tmux display -p -t keep:0 '#{pane_id}')
     export TT_DEEPSEEK=1 ANTHROPIC_AUTH_TOKEN=mock-review-probe ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic
+    export CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000
     # shellcheck disable=SC2016 # expanded by the stubs
     for cli in claude codex; do
         stub "$cli" '[ -z "${TMUX_PANE+x}${TMUX+x}" ] || exit 1
 [ -z "${TT_DEEPSEEK+x}${ANTHROPIC_AUTH_TOKEN+x}${ANTHROPIC_BASE_URL+x}" ] || exit 1
+[ -z "${CLAUDE_CODE_AUTO_COMPACT_WINDOW+x}" ] || exit 1
 [ ! -e review.txt ] || exit 1
 printf "%s\n" "$@" >&2
 cat'
@@ -136,6 +138,7 @@ cat'
 }
 
 @test "the DeepSeek implementer reads the current key at launch and resume, while ordinary Claude keeps its environment" {
+    unset CLAUDE_CODE_AUTO_COMPACT_WINDOW
     export ANTHROPIC_API_KEY=mock-native
     export DEEPSEEK_API_KEY_FILE=$tmp/secret
     stop_tmux
@@ -146,10 +149,11 @@ cat'
     stub claude '
 if [ "${ANTHROPIC_BASE_URL:-}" = https://api.deepseek.com/anthropic ] &&
    [ "${ANTHROPIC_AUTH_TOKEN:-}" = "$(cat "$DEEPSEEK_API_KEY_FILE")" ] &&
-   [ -z "${ANTHROPIC_API_KEY+x}" ]; then
+   [ -z "${ANTHROPIC_API_KEY+x}" ] &&
+   [ "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}" = 120000 ]; then
     printf "%s\tdeepseek\n" "$PWD"
 elif [ "${ANTHROPIC_API_KEY:-}" = mock-native ] &&
-     [ -z "${ANTHROPIC_AUTH_TOKEN+x}${ANTHROPIC_BASE_URL+x}" ]; then
+     [ -z "${ANTHROPIC_AUTH_TOKEN+x}${ANTHROPIC_BASE_URL+x}${CLAUDE_CODE_AUTO_COMPACT_WINDOW+x}" ]; then
     printf "%s\tnative\n" "$PWD"
 fi >>"'"$tmp"'/claude-routing"
 exec "'"$tmp"'/ordinary-claude" "$@"'
@@ -157,8 +161,9 @@ exec "'"$tmp"'/ordinary-claude" "$@"'
     run "$tt" new task </dev/null
     assert_success
     path=$TT_WORKTREES/app/task
-    eventually claude_ran "$path" '--model deepseek-flash'
+    eventually claude_ran "$path" '--model deepseek-flash --effort low'
     eventually grep -Fx "$path"$'\tdeepseek' "$tmp/claude-routing"
+    eventually claude_ran "$tmp/app" '--model sonnet'
     eventually grep -Fx "$tmp/app"$'\tnative' "$tmp/claude-routing"
     pane=$output
     run tmux capture-pane -p -t "$pane" -S -
@@ -167,11 +172,12 @@ exec "'"$tmp"'/ordinary-claude" "$@"'
     agent_in "$pane"
     sid=$(tag "$pane" @agent_session)
     "$tt" archive "$(window_of "$path")" 2>/dev/null
+    printf '%s\n' '{"implementer":{"profile":"deepseek","effort":"medium"}}' >"$roles"
     printf '%s' mock-rotated >"$DEEPSEEK_API_KEY_FILE"
     : >"$tmp/claude-routing"
     run "$tt" restore task </dev/null
     assert_success
-    eventually claude_ran "$path" "--model deepseek-flash --resume $sid"
+    eventually claude_ran "$path" "--model deepseek-flash --effort medium --resume $sid"
     eventually grep -Fx "$path"$'\tdeepseek' "$tmp/claude-routing"
     run cat "$XDG_STATE_HOME/tt/open.tsv"
     refute_output --partial 'mock-rotated'
@@ -180,8 +186,10 @@ exec "'"$tmp"'/ordinary-claude" "$@"'
 @test "DeepSeek accepts an environment key and exits clearly when no key is available" {
     local launcher=${tt%/*}/../lib/tt/deepseek.sh
     # shellcheck disable=SC2016 # expanded by the stub
-    stub claude '[[ ${ANTHROPIC_AUTH_TOKEN:-} == mock-env && -z ${ANTHROPIC_API_KEY+x} && -z ${DEEPSEEK_API_KEY+x} ]]'
-    DEEPSEEK_API_KEY=mock-env ANTHROPIC_API_KEY=mock-native run bash "$launcher"
+    stub claude '[[ ${ANTHROPIC_AUTH_TOKEN:-} == mock-env && -z ${ANTHROPIC_API_KEY+x} && -z ${DEEPSEEK_API_KEY+x} &&
+    ${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-} == 150000 && ${CLAUDE_CODE_EFFORT_LEVEL:-} == high ]]'
+    DEEPSEEK_API_KEY=mock-env ANTHROPIC_API_KEY=mock-native CLAUDE_CODE_AUTO_COMPACT_WINDOW=150000 \
+        CLAUDE_CODE_EFFORT_LEVEL=high run bash "$launcher" --effort low
     assert_success
     DEEPSEEK_API_KEY='' DEEPSEEK_API_KEY_FILE=$tmp/missing run bash "$launcher"
     assert_failure
@@ -209,7 +217,7 @@ exec "'"$tmp"'/ordinary-claude" "$@"'
     refute_output --partial mock-op-launch
     pane=$output
     path=$TT_WORKTREES/app/task
-    eventually claude_ran "$path" '--model deepseek-flash'
+    eventually claude_ran "$path" '--model deepseek-flash --effort low'
     run tmux capture-pane -p -t "$pane" -S -
     refute_output --partial mock-op-launch
     agent_in "$pane"
@@ -221,7 +229,7 @@ exec "'"$tmp"'/ordinary-claude" "$@"'
     assert_success
     refute_output --partial mock-op-restore
     pane=$output
-    eventually claude_ran "$path" "--model deepseek-flash --resume $sid"
+    eventually claude_ran "$path" "--model deepseek-flash --effort low --resume $sid"
     run tmux capture-pane -p -t "$pane" -S -
     refute_output --partial mock-op-restore
     run cat "$XDG_STATE_HOME/tt/open.tsv"
