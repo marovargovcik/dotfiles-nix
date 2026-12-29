@@ -10,3 +10,6 @@ indent_size = 4
 
 [*.{lua,md,yml,json,nix}]
 indent_size = 2
+
+[*.go]
+indent_style = tab

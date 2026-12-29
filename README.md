@@ -107,6 +107,17 @@ Secrets and logins, which stay out of the Nix store:
 - `fprintd-enroll` — fingerprint at the lock screen: Enter on an empty prompt,
   then touch the reader.
 
+- On the T14, provision the system credential for the DeepSeek gateway, then
+  opt in through tt's role settings in [home/claude/CLAUDE.md](home/claude/CLAUDE.md).
+  Any local process that can connect to the gateway can use your DeepSeek API quota.
+
+  ```sh
+  sudo install -d -m 0700 /etc/credstore.encrypted
+  sudo bash -o pipefail -c 'umask 077; systemd-ask-password "DeepSeek API key" |
+    systemd-creds encrypt --name=deepseek - /etc/credstore.encrypted/deepseek'
+  sudo systemctl restart deepseek-gateway.service
+  ```
+
 Add an app to the launcher:
 
 ```sh

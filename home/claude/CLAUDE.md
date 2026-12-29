@@ -53,6 +53,10 @@ the saved conversation. An explicit `tt switch` still takes effect immediately o
 
 To use Claude Code with DeepSeek for implementation, add `"implementer": { "profile": "deepseek" }` to the same
 object. This selects Claude Code and defaults to `deepseek-flash` at `https://api.deepseek.com/anthropic`.
+On the T14, set `"implementer": { "profile": "deepseek", "gateway": true }` to use the local system gateway.
+See the README for provisioning. If you use an HTTP proxy, include `127.0.0.1` in `NO_PROXY`.
+
+For direct access, use the environment, a private key file, or a 1Password reference.
 To read the key from 1Password, add `"secret_ref": "op://Vault/Item/Field"` to the implementer settings. Enable
 CLI integration in the 1Password desktop app under Settings → Developer and approve its authorization prompt
 when requested. tt resolves the reference on each launch and resume. If the lookup fails, the launch stops.

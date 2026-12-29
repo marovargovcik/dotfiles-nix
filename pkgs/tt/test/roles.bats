@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 
+# shellcheck disable=SC2030,SC2031 # Each test sets its own independent launcher environment.
 # shellcheck source=helpers.bash
 source "$BATS_TEST_DIRNAME/helpers.bash"
 
@@ -89,6 +90,19 @@ JSON
     done
 }
 
+@test "gateway mode requires a DeepSeek implementer and excludes secret_ref" {
+    for settings in \
+        '{"implementer":{"gateway":true}}' \
+        '{"implementer":{"profile":"deepseek","gateway":"true"}}' \
+        '{"implementer":{"profile":"deepseek","gateway":true,"secret_ref":"op://Vault/Item/Field"}}'; do
+        printf '%s\n' "$settings" >"$roles"
+        run "$tt" new task </dev/null
+        assert_failure
+        assert_output --partial 'invalid settings for implementer'
+        [ ! -e "$TT_WORKTREES/app/task" ]
+    done
+}
+
 @test "the reviewer gets the specified diff and hand-off in a fresh read-only session" {
     echo 'review this line' >review.txt
     git add review.txt
@@ -98,7 +112,7 @@ JSON
     echo 'uncommitted content' >>review.txt
     export TMUX_PANE
     TMUX_PANE=$(tmux display -p -t keep:0 '#{pane_id}')
-    export TT_DEEPSEEK=1 ANTHROPIC_AUTH_TOKEN=mock-review-probe ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic
+    export TT_DEEPSEEK=1 ANTHROPIC_AUTH_TOKEN=deepseek-gateway ANTHROPIC_BASE_URL=http://127.0.0.1:18765
     export CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000
     # shellcheck disable=SC2016 # expanded by the stubs
     for cli in claude codex; do
@@ -135,6 +149,41 @@ cat'
     assert_line low
     assert_line 'check it again'
     assert_line '+review this line'
+}
+
+@test "DeepSeek gateway launches and resumes without passing direct credentials to Claude" {
+    export DEEPSEEK_API_KEY=mock-env DEEPSEEK_API_KEY_FILE=$tmp/secret ANTHROPIC_API_KEY=mock-native
+    export ANTHROPIC_AUTH_TOKEN=mock-bearer ANTHROPIC_CUSTOM_HEADERS='Authorization: mock-override'
+    export CLAUDE_CODE_USE_BEDROCK=1
+    printf '%s\n' mock-file >"$DEEPSEEK_API_KEY_FILE"
+    stop_tmux
+    start_tmux
+    printf '%s\n' '{"implementer":{"profile":"deepseek","gateway":true},"orchestrator":{"provider":"codex"}}' >"$roles"
+    mv "$tmp/bin/claude" "$tmp/ordinary-claude"
+    # shellcheck disable=SC2016 # expanded by the stubs
+    stub claude '
+[[ ${ANTHROPIC_BASE_URL:-} == http://127.0.0.1:18765 && ${ANTHROPIC_AUTH_TOKEN:-} == deepseek-gateway ]] || exit 1
+[[ -z ${DEEPSEEK_API_KEY+x}${DEEPSEEK_API_KEY_FILE+x}${ANTHROPIC_API_KEY+x}${ANTHROPIC_CUSTOM_HEADERS+x}${CLAUDE_CODE_USE_BEDROCK+x} ]] || exit 1
+exec "'"$tmp"'/ordinary-claude" "$@"'
+
+    run "$tt" new task </dev/null
+    assert_success
+    pane=$output
+    path=$TT_WORKTREES/app/task
+    eventually claude_ran "$path" '--model deepseek-flash --effort low'
+    agent_in "$pane"
+    sid=$(tag "$pane" @agent_session)
+    stop_tmux
+    start_tmux
+    run "$tt" up </dev/null
+    assert_success
+    eventually claude_ran "$path" "--model deepseek-flash --effort low --resume $sid"
+
+    "$tt" archive "$(window_of "$path")" 2>/dev/null
+    printf '%s\n' '{"implementer":{"profile":"deepseek","gateway":true,"effort":"medium"}}' >"$roles"
+    run "$tt" restore task </dev/null
+    assert_success
+    eventually claude_ran "$path" "--model deepseek-flash --effort medium --resume $sid"
 }
 
 @test "the DeepSeek implementer reads the current key at launch and resume, while ordinary Claude keeps its environment" {

@@ -11,6 +11,7 @@
     ../common
     inputs.disko.nixosModules.disko
     ./disko.nix
+    ./deepseek-gateway.nix
     ./hardware-configuration.nix
     # TLP, Intel microcode and GPU, ThinkPad ACPI.
     inputs.nixos-hardware.nixosModules.lenovo-thinkpad-t14

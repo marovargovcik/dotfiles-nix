@@ -3,7 +3,15 @@
 set +x
 set -euo pipefail
 
-if [ "${1:-}" = --secret-ref ]; then
+base_url=https://api.deepseek.com/anthropic
+if [ "${1:-}" = --gateway ]; then
+    shift
+    base_url=http://127.0.0.1:18765
+    # Claude Code expects an auth token even when the gateway handles authentication.
+    key=deepseek-gateway
+    unset DEEPSEEK_API_KEY_FILE ANTHROPIC_CUSTOM_HEADERS \
+        CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
+elif [ "${1:-}" = --secret-ref ]; then
     if ! command -v op >/dev/null; then
         printf '%s\n' 'tt: DeepSeek secret_ref requires the 1Password CLI (op).' >&2
         exit 1
@@ -32,7 +40,7 @@ else
 fi
 
 export TT_DEEPSEEK=1
-export ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic
+export ANTHROPIC_BASE_URL=$base_url
 export ANTHROPIC_AUTH_TOKEN=$key
 unset ANTHROPIC_API_KEY DEEPSEEK_API_KEY key
 export ANTHROPIC_DEFAULT_OPUS_MODEL=deepseek-flash
