@@ -26,10 +26,11 @@ the provider, model or effort. A session can also be explicitly assigned a role 
 
 ### Task hand-off
 
-Before any `tt new`, the orchestrator researches the work at the intended base: inspect the relevant source paths,
-existing tests and verification entry points, and trace the behavior each substantial task touches. Resolve shared
-interfaces, and assign owners and dependencies where tasks touch the same code, before parallel dispatch. A ticket
-link or a broad repo scan doesn't satisfy this. Routine local discovery and execution stay with the implementer.
+Before dispatching a substantial task, inspect the source and tests at its intended base. Trace the entry point
+through the code that owns the behavior and choose the implementation approach. Settle design decisions that
+affect behavior, compatibility or other tasks. Assign ownership of shared changes and establish their order
+before dispatch. The implementer should be able to start with a targeted source check and proceed to edits.
+If a design question still requires substantial investigation, resolve it before dispatching implementation.
 
 For substantial delegated work, turn those findings into a scoped Markdown spec with the headings below. Include the
 pinned base commit or dependent branch, the user's requirements, and the relevant project constraints. Use a concise
@@ -38,9 +39,11 @@ equivalent for trivial work.
 - **Goal & Non-Goals** describes the deliverable and its boundaries.
 - **Architectural Contracts** identifies shared interfaces, invariants, compatibility or migration requirements, and
   which task owns each shared piece.
-- **File-by-File Plan** names concrete files, symbols, and existing code to reuse, and the scope of the change.
-- **Acceptance Criteria & Tests** defines observable outcomes, verification commands and entry points, relevant failure
-  cases, and known unknowns.
+- **File-by-File Plan** names the entry points and call path, the edits at specific files and symbols, and the
+  helpers or existing implementations to reuse. Give expected inputs and outputs, signatures or short pseudocode
+  where they clarify a tricky change. Leave routine local choices to the implementer.
+- **Acceptance Criteria & Tests** defines specific cases with expected results, the test file or existing fixture to
+  use when relevant, the exact verification commands, and known unknowns.
 - **Red Flags to Avoid** calls out concrete pitfalls and constraints that could otherwise be missed.
 
 `tt` reads `roles.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/tt/` when it starts an agent for a role. To use
@@ -103,7 +106,7 @@ ends its turn (below).
 
 ## Orchestrating
 
-The orchestrator researches the source and resolves shared ownership before dispatch (see Task hand-off), then
+The orchestrator designs each substantial change from the source before dispatch (see Task hand-off), then
 delegates implementation to `tt new` tasks. Each hand-off says that an orchestrator started the
 task and that the implementer runs unattended. An unattended implementer works to the project's definition of done
 without stopping for the user and records review findings and decisions made without certainty where the project says.
