@@ -26,14 +26,21 @@ the provider, model or effort. A session can also be explicitly assigned a role 
 
 ### Task hand-off
 
-For substantial delegated work, write a scoped Markdown spec with the headings below. Include the pinned base commit
-or dependent branch, the user's requirements, and the relevant project constraints. Use a concise equivalent for trivial
-work.
+Before any `tt new`, the orchestrator researches the work at the intended base: inspect the relevant source paths,
+existing tests and verification entry points, and trace the behavior each substantial task touches. Resolve shared
+interfaces, and assign owners and dependencies where tasks touch the same code, before parallel dispatch. A ticket
+link or a broad repo scan doesn't satisfy this. Routine local discovery and execution stay with the implementer.
+
+For substantial delegated work, turn those findings into a scoped Markdown spec with the headings below. Include the
+pinned base commit or dependent branch, the user's requirements, and the relevant project constraints. Use a concise
+equivalent for trivial work.
 
 - **Goal & Non-Goals** describes the deliverable and its boundaries.
-- **Architectural Contracts** identifies shared interfaces, invariants, and compatibility or migration requirements.
-- **File-by-File Plan** names relevant files, symbols, and existing code to reuse.
-- **Acceptance Criteria & Tests** defines observable outcomes, verification commands, and relevant failure cases.
+- **Architectural Contracts** identifies shared interfaces, invariants, compatibility or migration requirements, and
+  which task owns each shared piece.
+- **File-by-File Plan** names concrete files, symbols, and existing code to reuse, and the scope of the change.
+- **Acceptance Criteria & Tests** defines observable outcomes, verification commands and entry points, relevant failure
+  cases, and known unknowns.
 - **Red Flags to Avoid** calls out concrete pitfalls and constraints that could otherwise be missed.
 
 `tt` reads `roles.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/tt/` when it starts an agent for a role. To use
@@ -96,7 +103,8 @@ ends its turn (below).
 
 ## Orchestrating
 
-The orchestrator delegates implementation to `tt new` tasks. Each hand-off says that an orchestrator started the
+The orchestrator researches the source and resolves shared ownership before dispatch (see Task hand-off), then
+delegates implementation to `tt new` tasks. Each hand-off says that an orchestrator started the
 task and that the implementer runs unattended. An unattended implementer works to the project's definition of done
 without stopping for the user and records review findings and decisions made without certainty where the project says.
 
