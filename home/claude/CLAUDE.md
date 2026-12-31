@@ -22,8 +22,9 @@ the provider, model or effort. A session can also be explicitly assigned a role 
   rules, after the independent review if there is one.
 - **Implementer** owns scoped execution in the assigned worktree. Verify the spec against the source, make and record
   reversible local decisions, and follow the project's verification and commit requirements. When the source
-  contradicts the plan, or before changing a shared contract or expanding scope, stop and report it with exact evidence
-  instead of improvising. Follow the unattended question protocol below.
+  contradicts the plan in a way that changes behavior, a shared contract, scope or an acceptance criterion, stop and
+  report it with exact evidence instead of improvising. Adapt to smaller mismatches, such as a renamed helper, and
+  record them. Follow the unattended question protocol below.
 - **Reviewer** checks spec compliance and concrete regressions in a pinned base-to-head diff. Review read-only and
   return actionable findings with file and line references. Use the spec and review focus supplied with the diff.
 
@@ -36,8 +37,9 @@ before dispatch. The implementer should be able to start with a targeted source 
 If a design question still requires substantial investigation, resolve it before dispatching implementation.
 
 Write for an implementer that follows a settled plan well but may fill a gap plausibly without flagging it. Add
-decisions and examples, not length. Split work too large for one session into steps, each its own hand-off, ordered so
-that nothing unsafe reaches users in between.
+decisions and examples, not length. Split work too large for one session into steps, each its own ticket, branch,
+hand-off and, where the repo uses them, PR. Order them so that each leaves the base branch working. Once the product is
+live, nothing unsafe may reach users in between.
 
 For substantial delegated work, turn those findings into a scoped Markdown spec with the headings below. Include the
 pinned base commit or dependent branch, the user's requirements, and the relevant project constraints. Use a concise
@@ -161,11 +163,12 @@ orchestrator tells the tasks on it to rebase.
 Questions:
 
 - An implementer in an unattended session decides implementation questions itself and records them where the project keeps
-  review findings. It asks only about work across tasks (names, interfaces, decisions a sibling task shares) or about
-  the product, and never with AskUserQuestion (that blocks the pane, which only the person can answer): it ends its
-  turn with the question. Every question says what it found, the options, its recommendation, and whether it's a
-  one-way or two-way door. A product question that's a two-way door doesn't wait: it takes its recommendation, records
-  it as answered-but-unsure, and says so in the question.
+  review findings. It asks only about work across tasks (names, interfaces, decisions a sibling task shares), about
+  the product, or about a contradiction with the plan that the Implementer role says to report, and never with
+  AskUserQuestion (that blocks the pane, which only the person can answer): it ends its turn with the question. Every
+  question says what it found, the options, its recommendation, and whether it's a one-way or two-way door. A product
+  question that's a two-way door doesn't wait: it takes its recommendation, records it as answered-but-unsure, and says
+  so in the question.
 - The orchestrator checks rather than invents. It answers only from its plan, its decisions log, or the project's docs
   (ticket, glossary, ADRs), and says which; it may read the implementer's diff in its worktree, or its pane, first.
   Otherwise, for a two-way door: "take your recommendation and record it"; for a one-way door, it asks the user.
