@@ -5,6 +5,9 @@
     # home/wallpaper.png is in Git LFS; without this the flake gets its pointer.
     self.lfs = true;
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    # Only claude-code comes from here; the release branch lags behind the CLI
+    # version that new models need.
+    nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
     home-manager = {
       url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";

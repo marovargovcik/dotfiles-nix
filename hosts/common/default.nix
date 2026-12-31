@@ -12,6 +12,13 @@
   };
 
   nixpkgs.config.allowUnfree = true; # 1Password, Claude Code, unrar
+  nixpkgs.overlays = [
+    (final: _: {
+      claude-code =
+        final.callPackage "${inputs.nixpkgs-unstable}/pkgs/by-name/cl/claude-code/package.nix"
+          { };
+    })
+  ];
 
   nix = {
     settings = {

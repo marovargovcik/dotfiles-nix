@@ -46,9 +46,19 @@ equivalent for trivial work.
   use when relevant, the exact verification commands, and known unknowns.
 - **Red Flags to Avoid** calls out concrete pitfalls and constraints that could otherwise be missed.
 
-`tt` reads `roles.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/tt/` when it starts an agent for a role. To use
-Codex GPT-6.2-Sol at medium effort for new and reopened orchestrators while Claude Code usage is limited, put this
-in that file, keeping any other role entries you already have.
+`tt` reads `roles.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/tt/` when it starts an agent for a role. To run
+Claude Opus 5.6 as orchestrator and Sonnet for implementers and reviewers, put this in that file, keeping any other
+role entries you already have.
+
+```json
+{
+  "orchestrator": { "provider": "claude", "model": "claude-opus-5-6" },
+  "implementer": { "provider": "claude", "model": "sonnet" },
+  "reviewer": { "provider": "claude", "model": "sonnet" }
+}
+```
+
+While Claude Code usage is limited, use Codex GPT-6.2-Sol at medium effort for the orchestrator instead:
 
 ```json
 {
@@ -56,7 +66,7 @@ in that file, keeping any other role entries you already have.
 }
 ```
 
-`implementer` and `reviewer` take the same fields, independently. Set `provider` to `claude` or `codex`, with a
+Every role takes the same fields, independently. Set `provider` to `claude` or `codex`, with a
 model and effort supported by that CLI. Omitted fields use the usual provider, its tt model, and the CLI effort
 default, respectively. When reopening or restoring, tt uses the current role settings and resumes or hands over
 the saved conversation. An explicit `tt switch` still takes effect immediately on the panes it moves.
