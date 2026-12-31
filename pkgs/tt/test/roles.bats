@@ -103,54 +103,6 @@ JSON
     done
 }
 
-@test "the reviewer gets the specified diff and hand-off in a fresh read-only session" {
-    echo 'review this line' >review.txt
-    git add review.txt
-    git commit -qm change
-    base=$(git rev-parse HEAD^)
-    head=$(git rev-parse HEAD)
-    echo 'uncommitted content' >>review.txt
-    export TMUX_PANE
-    TMUX_PANE=$(tmux display -p -t keep:0 '#{pane_id}')
-    export TT_DEEPSEEK=1 ANTHROPIC_AUTH_TOKEN=deepseek-gateway ANTHROPIC_BASE_URL=http://127.0.0.1:18765
-    export CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000
-    # shellcheck disable=SC2016 # expanded by the stubs
-    for cli in claude codex; do
-        stub "$cli" '[ -z "${TMUX_PANE+x}${TMUX+x}" ] || exit 1
-[ -z "${TT_DEEPSEEK+x}${ANTHROPIC_AUTH_TOKEN+x}${ANTHROPIC_BASE_URL+x}" ] || exit 1
-[ -z "${CLAUDE_CODE_AUTO_COMPACT_WINDOW+x}" ] || exit 1
-[ ! -e review.txt ] || exit 1
-printf "%s\n" "$@" >&2
-cat'
-    done
-    printf '%s\n' '{"reviewer":{"provider":"codex","model":"gpt-6.2-sol","effort":"medium"}}' >"$roles"
-    run "$tt" review HEAD^ HEAD 'check the new line'
-    assert_success
-    assert_line never
-    assert_line -- '--ephemeral'
-    assert_line read-only
-    assert_line hooks
-    assert_line shell_tool
-    assert_line gpt-6.2-sol
-    assert_line 'model_reasoning_effort="medium"'
-    assert_line 'check the new line'
-    assert_line '+review this line'
-    assert_line "Base $base"
-    assert_line "Head $head"
-    assert_output --partial 'Your tt role is reviewer'
-    refute_output --partial 'uncommitted content'
-
-    printf '%s\n' '{"reviewer":{"provider":"claude","model":"haiku","effort":"low"}}' >"$roles"
-    run "$tt" review HEAD^ HEAD 'check it again'
-    assert_success
-    assert_line -- '--no-session-persistence'
-    assert_line -- '--tools'
-    assert_line haiku
-    assert_line low
-    assert_line 'check it again'
-    assert_line '+review this line'
-}
-
 @test "DeepSeek gateway launches and resumes without passing direct credentials to Claude" {
     export DEEPSEEK_API_KEY=mock-env DEEPSEEK_API_KEY_FILE=$tmp/secret ANTHROPIC_API_KEY=mock-native
     export ANTHROPIC_AUTH_TOKEN=mock-bearer ANTHROPIC_CUSTOM_HEADERS='Authorization: mock-override'

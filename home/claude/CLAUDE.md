@@ -19,14 +19,12 @@ the provider, model or effort. A session can also be explicitly assigned a role 
 - **Orchestrator** owns design, shared interfaces, invariants and acceptance checks. Split and delegate the
   implementation, coordinate changes to shared contracts, and decide whether the results meet the acceptance checks.
   Before calling work done, read the diff yourself wherever it touches permissions, migrations, locking or safety
-  rules, after the independent review if there is one.
+  rules, after the code review if there is one.
 - **Implementer** owns scoped execution in the assigned worktree. Verify the spec against the source, make and record
   reversible local decisions, and follow the project's verification and commit requirements. When the source
   contradicts the plan in a way that changes behavior, a shared contract, scope or an acceptance criterion, stop and
   report it with exact evidence instead of improvising. Adapt to smaller mismatches, such as a renamed helper, and
   record them. Follow the unattended question protocol below.
-- **Reviewer** checks spec compliance and concrete regressions in a pinned base-to-head diff. Review read-only and
-  return actionable findings with file and line references. Use the spec and review focus supplied with the diff.
 
 ### Task hand-off
 
@@ -58,14 +56,13 @@ equivalent for trivial work.
 - **Red Flags to Avoid** calls out concrete pitfalls and constraints that could otherwise be missed.
 
 `tt` reads `roles.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/tt/` when it starts an agent for a role. To run
-Claude Opus 5.6 as orchestrator and Sonnet for implementers and reviewers, put this in that file, keeping any other
-role entries you already have.
+Claude Opus 5.6 as orchestrator and Sonnet for implementers, put this in that file, keeping any other role
+entries you already have.
 
 ```json
 {
   "orchestrator": { "provider": "claude", "model": "claude-opus-5-6" },
-  "implementer": { "provider": "claude", "model": "sonnet" },
-  "reviewer": { "provider": "claude", "model": "sonnet" }
+  "implementer": { "provider": "claude", "model": "sonnet" }
 }
 ```
 
@@ -97,10 +94,10 @@ one-line key file at `${XDG_CONFIG_HOME:-$HOME/.config}/tt/deepseek-api-key` wit
 `DEEPSEEK_API_KEY_FILE` in the launch pane's environment to use a different file. The launcher reads the key on
 each start and resume. Keep the key file outside Git and Nix-managed configuration.
 
-For an independent review when the project calls for one, run `tt review <base> <head> "<hand-off>"` in the task
-worktree after committing. Pass the original spec and any focused review question with the exact base and head commits.
-Use the base recorded for the task so the diff covers every implementation commit. The fresh reviewer receives the
-spec and diff and prints findings. Use the findings to decide what needs fixing, then record them where the project says.
+When the project calls for a review, the implementer runs the `code-review` skill in its own session after committing:
+the project's own if it has one, otherwise the built-in one. It reviews everything the branch adds to the base recorded
+for the task, against the spec from the hand-off. Use the findings to decide what needs fixing, then record them where
+the project says.
 
 ## Where a request belongs
 

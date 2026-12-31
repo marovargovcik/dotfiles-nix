@@ -48,9 +48,8 @@
 #                                      its turn going while tasks report to it and no tt wait runs; tt up gives it
 #                                      a prompt naming its tasks that came back
 #   tt report <text>                   run in a task's pane: a line for its orchestrator's tt wait
-#   tt review <base> <head> <hand-off>  fresh read-only review of the diff between two commits, prints findings
-#   Role settings in ${XDG_CONFIG_HOME:-$HOME/.config}/tt/roles.json apply when tt starts an orchestrator,
-#   implementer or reviewer. See the shared agent instructions for the format.
+#   Role settings in ${XDG_CONFIG_HOME:-$HOME/.config}/tt/roles.json apply when tt starts an orchestrator
+#   or implementer. See the shared agent instructions for the format.
 #   tt orch [session [window]]        goes to the session's next orchestrator window after window
 #   tt orch new [dir [client]]         another orchestrator window in the repo's main checkout, the agent in it
 #   tt switch [--force] [--model <model>] [--now <pane>]... [--fresh <pane>]... [claude|codex] [pane...]
@@ -138,8 +137,6 @@ source "$lib/alert.sh"
 source "$lib/pr.sh"
 # shellcheck source=../lib/tt/wait.sh
 source "$lib/wait.sh"
-# shellcheck source=../lib/tt/review.sh
-source "$lib/review.sh"
 
 # Every fzf list here reads top-down from the prompt, like the tree; options
 # already in FZF_DEFAULT_OPTS come later and win.
@@ -173,7 +170,6 @@ count) count ;;
 wait) wait_cmd "${@:2}" ;;
 _wait-once) wait_once ;;
 report) report "${2:-}" ;;
-review) review "${@:2}" ;;
 switch)
     case ${2:-} in
     --set-model) pick_model "${3:-}" "${4:-}" ;;

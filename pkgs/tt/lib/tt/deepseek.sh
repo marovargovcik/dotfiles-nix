@@ -39,7 +39,6 @@ else
     fi
 fi
 
-export TT_DEEPSEEK=1
 export ANTHROPIC_BASE_URL=$base_url
 export ANTHROPIC_AUTH_TOKEN=$key
 unset ANTHROPIC_API_KEY DEEPSEEK_API_KEY key
