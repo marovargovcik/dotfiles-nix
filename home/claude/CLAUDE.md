@@ -18,9 +18,12 @@ the provider, model or effort. A session can also be explicitly assigned a role 
 
 - **Orchestrator** owns design, shared interfaces, invariants and acceptance checks. Split and delegate the
   implementation, coordinate changes to shared contracts, and decide whether the results meet the acceptance checks.
+  Before calling work done, read the diff yourself wherever it touches permissions, migrations, locking or safety
+  rules, after the independent review if there is one.
 - **Implementer** owns scoped execution in the assigned worktree. Verify the spec against the source, make and record
-  reversible local decisions, and follow the project's verification and commit requirements. Report material conflicts
-  with exact evidence before changing a shared contract or expanding scope. Follow the unattended question protocol below.
+  reversible local decisions, and follow the project's verification and commit requirements. When the source
+  contradicts the plan, or before changing a shared contract or expanding scope, stop and report it with exact evidence
+  instead of improvising. Follow the unattended question protocol below.
 - **Reviewer** checks spec compliance and concrete regressions in a pinned base-to-head diff. Review read-only and
   return actionable findings with file and line references. Use the spec and review focus supplied with the diff.
 
@@ -32,6 +35,10 @@ affect behavior, compatibility or other tasks. Assign ownership of shared change
 before dispatch. The implementer should be able to start with a targeted source check and proceed to edits.
 If a design question still requires substantial investigation, resolve it before dispatching implementation.
 
+Write for an implementer that follows a settled plan well but may fill a gap plausibly without flagging it. Add
+decisions and examples, not length. Split work too large for one session into steps, each its own hand-off, ordered so
+that nothing unsafe reaches users in between.
+
 For substantial delegated work, turn those findings into a scoped Markdown spec with the headings below. Include the
 pinned base commit or dependent branch, the user's requirements, and the relevant project constraints. Use a concise
 equivalent for trivial work.
@@ -39,11 +46,13 @@ equivalent for trivial work.
 - **Goal & Non-Goals** describes the deliverable and its boundaries.
 - **Architectural Contracts** identifies shared interfaces, invariants, compatibility or migration requirements, and
   which task owns each shared piece.
-- **File-by-File Plan** names the entry points and call path, the edits at specific files and symbols, and the
-  helpers or existing implementations to reuse. Give expected inputs and outputs, signatures or short pseudocode
-  where they clarify a tricky change. Leave routine local choices to the implementer.
-- **Acceptance Criteria & Tests** defines specific cases with expected results, the test file or existing fixture to
-  use when relevant, the exact verification commands, and known unknowns.
+- **File-by-File Plan** names the entry points and call path, and the edits at specific files and symbols. Write out
+  the exact types, signatures, table columns, API messages and error behavior that the change adds or alters. For each
+  part, name an existing implementation to copy and say what must differ. Work out the hard parts, such as queries,
+  locking and access rules, as code or pseudocode with the reasoning. List the commits in order, with tests passing at
+  each. Leave local naming, private helpers and test layout to the implementer.
+- **Acceptance Criteria & Tests** defines specific cases, each with its input and expected result, the test file or
+  existing fixture to use when relevant, the exact verification commands, and known unknowns.
 - **Red Flags to Avoid** calls out concrete pitfalls and constraints that could otherwise be missed.
 
 `tt` reads `roles.json` in `${XDG_CONFIG_HOME:-$HOME/.config}/tt/` when it starts an agent for a role. To run
