@@ -109,7 +109,8 @@ git diff "$base" "$head" > "$dir/diff"
 # Save the task requirements to "$dir/spec.md".
 env -u TMUX -u TMUX_PANE claude -p --model sonnet --effort medium --permission-mode dontAsk \
   --strict-mcp-config --add-dir "$dir" --tools "Read,Grep,Glob,Agent,Skill" \
-  --allowedTools "Read,Grep,Glob,Agent,Skill" --disallowedTools "Edit,Write,NotebookEdit,AskUserQuestion,Bash" \
+  --allowedTools "Read,Grep,Glob,Agent,Skill" \
+  --disallowedTools "Edit,Write,NotebookEdit,AskUserQuestion,Bash" -- \
   "/code-review Base $base, head $head. Diff: $dir/diff. Requirements: $dir/spec.md. Scope the change and
   surrounding area once yourself. If the skill calls for subagents, use forks that inherit that context; they must not
   pin the range or rediscover changed files, and read more only to prove or reject a concrete finding. Wait for all
