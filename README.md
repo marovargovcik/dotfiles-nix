@@ -99,7 +99,7 @@ Secrets and logins, which stay out of the Nix store:
   rm <name>.conf
   ```
 
-- `gh auth login` (HTTPS) — logs in gh and, through it, git.
+- `gh auth login -s read:packages` (HTTPS) — logs in gh and, through it, git and Podman for ghcr.io.
 
 - `claude` and `codex login`. Codex asks to trust tt's hooks, and each repo;
   trust both.
