@@ -41,8 +41,8 @@
 #                                      or reporting (tt report), at once; one stopped for a minute, with commits
 #                                      ahead of its base, PR and checks (none, pending, failing with which,
 #                                      passing), unless that's what it last told and no work went to the task
-#                                      since; a stopped task's PR changing; a base that moved, for tasks with an
-#                                      open PR on it; a task that hasn't taken the work sent it 3 minutes ago;
+#                                      since; a stopped task's PR changing; a PR that starts conflicting with its
+#                                      base; a task that hasn't taken the work sent it 3 minutes ago;
 #                                      a task blocked over 10 minutes, whose person gets notified
 #                                      too. Exits 3 when no task reports to it. The orchestrator's Stop hook keeps
 #                                      its turn going while tasks report to it and no tt wait runs; tt up gives it

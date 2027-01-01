@@ -68,11 +68,12 @@ notified() { [ "$(wc -l <"$tmp/notified")" -eq "$1" ]; }
 # commit_in <task>: a commit on the task's branch.
 commit_in() { git -C "$TT_WORKTREES/app/$1" commit -q --allow-empty -m work; }
 
-# pr <task> <checks json> [draft]: the task's pull request, #7, at its HEAD, with those checks.
+# pr <task> <checks json> [draft] [mergeable]: the task's pull request, #7, at its HEAD, into main, with those checks.
 pr() {
     jq -n --arg head "$(git -C "$TT_WORKTREES/app/$1" rev-parse HEAD)" --argjson checks "$2" \
-        --argjson draft "${3:-true}" \
-        '{number: 7, state: "OPEN", isDraft: $draft, headRefOid: $head, statusCheckRollup: $checks}' >"$tmp/pr.json"
+        --argjson draft "${3:-true}" --arg mergeable "${4:-MERGEABLE}" \
+        '{number: 7, state: "OPEN", isDraft: $draft, headRefOid: $head, statusCheckRollup: $checks,
+            mergeable: $mergeable, baseRefName: "main"}' >"$tmp/pr.json"
 }
 
 failing='[{"name": "test", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://ci/1"}]'
@@ -216,7 +217,7 @@ three ($three) hasn't taken the work sent it 0 min ago; its hand-off was never s
     assert_output "two ($two) hasn't taken the work sent it 0 min ago"
 }
 
-@test "checks changing on a stopped task's PR are told; a moved base only for tasks with an open PR, a line per base" {
+@test "checks changing on a stopped task's PR are told" {
     pr one '[{"name": "test", "status": "IN_PROGRESS", "conclusion": ""}]'
     to "$one" "done"
     run tick
@@ -224,14 +225,67 @@ three ($three) hasn't taken the work sent it 0 min ago; its hand-off was never s
     pr one '[{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}]'
     run tick
     assert_output "one ($one) PR changed, still stopped: 0 commits ahead of main, draft PR #7, checks: passing"
+}
+
+@test "a base that moves under a mergeable PR isn't told" {
+    pr one '[]'
+    run tick
+    assert_output ""
     git -C "$tmp/app" commit -q --allow-empty -m moved
     run tick
-    # gh's stand-in has one PR, for any branch.
-    assert_output "main moved to $(git -C "$tmp/app" rev-parse --short=7 HEAD); tasks with an open PR on it: one ($one), two ($two)"
-    rm "$tmp/pr.json"
-    git -C "$tmp/app" commit -q --allow-empty -m again
+    assert_output ""
+}
+
+@test "a PR that starts conflicting with its base is told once, to tasks at work too" {
+    pr one '[]'
+    tick >/dev/null
+    pr one '[]' true CONFLICTING
     run tick
-    refute_output --partial "moved"
+    # gh's stand-in has one PR, for any branch.
+    assert_output "one ($one) PR #7 conflicts with main
+two ($two) PR #7 conflicts with main"
+    run tick
+    assert_output ""
+}
+
+@test "GitHub still working out a conflict changes nothing; one resolved and back is told again" {
+    pr one '[]' true CONFLICTING
+    run tick
+    assert_line "one ($one) PR #7 conflicts with main"
+    pr one '[]' true UNKNOWN
+    run tick
+    assert_output ""
+    pr one '[]' true CONFLICTING
+    run tick
+    assert_output ""
+    pr one '[]'
+    run tick
+    assert_output ""
+    pr one '[]' true CONFLICTING
+    run tick
+    assert_line "one ($one) PR #7 conflicts with main"
+}
+
+@test "a task stopping with a conflicting PR says so in its stop, not again" {
+    pr one '[]' true CONFLICTING
+    to "$one" "done"
+    run tick
+    assert_line "one ($one) stopped: 0 commits ahead of main, draft PR #7, checks: none, conflicts with main"
+    refute_line "one ($one) PR #7 conflicts with main"
+    run tick
+    assert_output ""
+}
+
+@test "a closed PR, or gh failing, is no conflict" {
+    pr one '[]' true CONFLICTING
+    jq '.state = "CLOSED"' "$tmp/pr.json" >"$tmp/closed.json"
+    mv "$tmp/closed.json" "$tmp/pr.json"
+    run tick
+    assert_output ""
+    pr one '[]' true CONFLICTING
+    touch "$tmp/gh.fails"
+    run tick
+    assert_output ""
 }
 
 @test "tt new records the task's base, which is what it's ahead of" {

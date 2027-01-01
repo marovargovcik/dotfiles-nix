@@ -21,16 +21,17 @@
 #     subagent finishes): commits ahead of its base, PR, checks (none, pending, failing with which, passing). Not when
 #     it's the same as last told and the orchestrator hasn't sent it work since: its person talking to it
 #   a stopped task's PR changing (checks, merged), read with git and gh every $wt_facts_every seconds
-#   a base that moved, for tasks with an open PR on it, one line per base
+#   a task's open or draft PR conflicting with its base on GitHub, once per conflict, stopped or not
 #   a task blocked on a prompt for $wt_blocked_after seconds; its person gets a notification too
 #   a task that hasn't taken the work sent it $wt_untaken_after seconds ago, and isn't working, once per sending; with
 #     its hand-off never submitted, that tt send submits it
 #
 # What it keeps, a directory per orchestrator id in $wt_root/<session>: pid (the tt wait running, and the agent
-# conversation it runs for), offset (how far into the log), outbox (what it has yet to print), facts.at (when git and gh were last read), and per task, by
-# branch: .stop (since when it stopped, and how, until it settles), .blocked (since when, what it asks; then "told"),
-# .told (when it was last told of, and its facts then), .pr (its PR as last known), .base (its base's commit),
-# .active (its last line in the log), .untaken (the sending it was told it hasn't taken).
+# conversation it runs for), offset (how far into the log), outbox (what it has yet to print), facts.at (when git and
+# gh were last read), and per task, by branch: .stop (since when it stopped, and how, until it settles), .blocked
+# (since when, what it asks; then "told"), .told (when it was last told of, and its facts then), .pr (its PR as last
+# known), .conflict (there while its PR's conflict has been told), .active (its last line in the log), .untaken (the
+# sending it was told it hasn't taken).
 
 [ -z "${tt_lib_wait:-}" ] || return 0
 tt_lib_wait=1
@@ -106,8 +107,9 @@ wt_base() {
 }
 
 # The jq for gh pr list: the newest pull request whose head is the branch, in any state: number, state (draft, open,
-# merged, closed), the commit it's at, checks (none, failing, pending, passing), and the failing ones, each its name
-# and link. No pull request, an empty list, prints nothing.
+# merged, closed), the commit it's at, checks (none, failing, pending, passing), whether it conflicts with its base
+# (yes, no, or unknown while GitHub works that out; no unless it's open or a draft), its base, and the failing checks,
+# each its name and link. No pull request, an empty list, prints nothing.
 # shellcheck disable=SC2016 # jq's variables
 wt_pr_jq='.[0] // empty | (.statusCheckRollup // []) as $r
     | [$r[] | select((.conclusion // .state // "") | test("^(FAILURE|TIMED_OUT|CANCELLED|ACTION_REQUIRED|STARTUP_FAILURE|ERROR)$"))] as $f
@@ -117,25 +119,28 @@ wt_pr_jq='.[0] // empty | (.statusCheckRollup // []) as $r
        (if ($r | length) == 0 then "none" elif ($f | length) > 0 then "failing"
         elif any($r[]; (.status // "COMPLETED") != "COMPLETED" or ((.state // "") | test("^(PENDING|EXPECTED)$")))
         then "pending" else "passing" end),
+       (if .state != "OPEN" or .mergeable == "MERGEABLE" then "no"
+        elif .mergeable == "CONFLICTING" then "yes" else "unknown" end),
+       .baseRefName,
        ($f | map((.name // .context) + " " + (.detailsUrl // .targetUrl // "")) | join(", "))]
     | map(tostring) | join("\u001f")'
 
-# wt_facts <branch> <path>: reads git and gh for the task into base, ahead, head, base_at, and pr, pr_state, pr_head,
-# checks, failing: empty without a pull request; pr "?" when gh failed or took over $wt_gh_timeout seconds, which says
-# nothing either way.
+# wt_facts <branch> <path>: reads git and gh for the task into base, ahead, head, and pr, pr_state, pr_head, checks,
+# conflict, pr_base (the PR's own base), failing: empty without a pull request; pr "?" when gh failed or took over
+# $wt_gh_timeout seconds, which says nothing either way.
 wt_facts() {
     local branch=$1 path=$2 out
     base=$(wt_base "$path" "$branch" "$root")
     ahead=$(git -C "$path" rev-list --count "$base..HEAD" 2>/dev/null) || ahead='?'
     head=$(git -C "$path" rev-parse HEAD 2>/dev/null) || head=
-    base_at=$(git -C "$path" rev-parse -q --verify "$base^{commit}" 2>/dev/null) || base_at=gone
-    pr='' pr_state='' pr_head='' checks='' failing=''
+    pr='' pr_state='' pr_head='' checks='' conflict='' pr_base='' failing=''
     if ! out=$(cd "$path" && timeout "$wt_gh_timeout" gh pr list --head "$branch" --state all --limit 1 \
-        --json number,isDraft,state,headRefOid,statusCheckRollup --jq "$wt_pr_jq" 2>/dev/null); then
+        --json number,isDraft,state,headRefOid,statusCheckRollup,mergeable,baseRefName --jq "$wt_pr_jq" \
+        2>/dev/null); then
         pr='?'
         return 0
     fi
-    IFS=$us read -r pr pr_state pr_head checks failing <<<"$out"
+    IFS=$us read -r pr pr_state pr_head checks conflict pr_base failing <<<"$out"
 }
 
 # wt_describe: the facts wt_facts read, as a line: "3 commits ahead of main, draft PR #230, checks: none".
@@ -151,6 +156,7 @@ wt_describe() {
         line+=", $pr_state PR #$pr, checks: $checks"
         [ -z "$failing" ] || line+=" ($failing)"
         [ "$pr_head" = "$head" ] || line+=" (on an older commit: HEAD isn't pushed)"
+        [ "$conflict" != yes ] || line+=", conflicts with $pr_base"
     fi
     printf '%s\n' "$line"
 }
@@ -170,13 +176,31 @@ wt_last_known() {
 # wt_summary: the task's pull request, to tell of it again only when it changes.
 wt_summary() { printf '%s\n' "$pr $pr_state $pr_head $checks"; }
 
+# wt_conflict_new: whether the task's PR conflicts with its base and that isn't told yet ($key.conflict), which it is
+# from now. gh failing, or GitHub still working it out (as it does once the base moves), changes nothing.
+wt_conflict_new() {
+    [ "$pr" != '?' ] || return 1
+    case $conflict in
+    unknown) return 1 ;;
+    yes)
+        [ ! -f "$key.conflict" ] || return 1
+        : >"$key.conflict"
+        ;;
+    *)
+        rm -f "$key.conflict"
+        return 1
+        ;;
+    esac
+}
+
 # wt_told: the facts are what the orchestrator was last told of the task ($key.told).
 wt_told() { printf '%s%s%s\n' "$(date +%s)" "$us" "$head $ahead $(wt_summary)" >"$key.told"; }
 
 # wt_tell <branch> <pane> <stopped|asks|reports> [text]: the task and its facts go to the orchestrator. A stop whose
 # facts are what it was last told, with no work sent it since (@orch_sent), isn't news: its person talking to it.
 wt_tell() {
-    local branch=$1 pane=$2 kind=$3 text=${4:-} path key base ahead head base_at pr pr_state pr_head checks failing
+    local branch=$1 pane=$2 kind=$3 text=${4:-} path key base ahead head pr pr_state pr_head checks conflict pr_base
+    local failing
     local told_at told sent
     path=$(tmux display -p -t "$pane" '#{@task_path}' 2>/dev/null) || path=
     [ -d "$path" ] || return 0
@@ -197,6 +221,8 @@ wt_tell() {
         wt_out "$branch ($pane) stopped: $(wt_describe)"
         ;;
     esac
+    # The line just said any conflict: wt_poll needn't.
+    wt_conflict_new || true
     wt_told
 }
 
@@ -311,11 +337,10 @@ wt_untaken() {
 }
 
 # wt_poll: every $wt_facts_every seconds, git and gh for each of the orchestrator's tasks. The first look at a task
-# only notes its facts. After that: a base that moved, for the tasks with an open PR on it, one line per base; and a
-# stopped task's PR whose facts changed. A task at work, or whose stop hasn't settled, is left until it stops.
+# only notes its facts, but tells a conflict. After that: a PR that starts conflicting with its base, at work or not;
+# and a stopped task's PR whose facts changed, left while the task works or its stop hasn't settled.
 wt_poll() {
-    local at now pane branch path state key base ahead head base_at pr pr_state pr_head checks failing prev b
-    local -A moved=()
+    local at now pane branch path state key base ahead head pr pr_state pr_head checks conflict pr_base failing prev
     now=$(date +%s)
     read -r at 2>/dev/null <"$dir/facts.at" || at=0
     [ $((now - at)) -ge "$wt_facts_every" ] || return 0
@@ -327,10 +352,9 @@ wt_poll() {
         wt_mine "$pane" || continue
         key=$(wt_key "$branch")
         wt_facts "$branch" "$path"
-        if read -r prev 2>/dev/null <"$key.base" && [ "$prev" != "$base_at" ]; then
-            case $pr_state in draft | open) moved[$base$us$base_at]+=" $branch ($pane)," ;; esac
+        if wt_conflict_new; then
+            wt_out "$branch ($pane) PR #$pr conflicts with $pr_base"
         fi
-        echo "$base_at" >"$key.base"
         case $state in done) [ ! -f "$key.stop" ] || continue ;; *) continue ;; esac
         # A failed look at gh is no change.
         [ "$pr" != '?' ] || continue
@@ -344,14 +368,6 @@ wt_poll() {
         wt_told
     done < <(tmux list-panes -s -t "$s" \
         -F "$(formats "#{pane_id}" "#{@task}" "#{@task_path}" "$live_state")" | fields)
-    for b in "${!moved[@]}"; do
-        base=${b%%"$us"*} base_at=${b#*"$us"}
-        if [ "$base_at" = gone ]; then
-            wt_out "$base is gone; tasks with an open PR on it:${moved[$b]%,}"
-        else
-            wt_out "$base moved to ${base_at:0:7}; tasks with an open PR on it:${moved[$b]%,}"
-        fi
-    done
 }
 
 # wt_flush: prints what's in the outbox, and empties it; fails when there's nothing.
