@@ -94,10 +94,30 @@ one-line key file at `${XDG_CONFIG_HOME:-$HOME/.config}/tt/deepseek-api-key` wit
 `DEEPSEEK_API_KEY_FILE` in the launch pane's environment to use a different file. The launcher reads the key on
 each start and resume. Keep the key file outside Git and Nix-managed configuration.
 
-When the project calls for a review, the implementer runs the `code-review` skill in its own session after committing:
-the project's own if it has one, otherwise the built-in one. It reviews everything the branch adds to the base recorded
-for the task, against the spec from the hand-off. Use the findings to decide what needs fixing, then record them where
-the project says.
+When the project calls for a review, a Claude Code implementer runs the `code-review` skill in its own session after
+committing: the project's own if it has one, otherwise the built-in one. It reviews everything the branch adds to the
+base recorded for the task, against the spec from the hand-off. Use the findings to decide what needs fixing, then
+record them where the project says.
+
+A Codex implementer instead runs a fresh headless Sonnet review after committing. Set `base` to the task's recorded
+base commit and `head` to the committed head. Save the requirements to `"$dir/spec.md"` and the pinned diff to
+`"$dir/diff"` in a fresh temporary directory outside the repo, then run from the repo:
+
+```sh
+dir=$(mktemp -d)
+git diff "$base" "$head" > "$dir/diff"
+# Save the task requirements to "$dir/spec.md".
+env -u TMUX -u TMUX_PANE claude -p --model sonnet --effort medium --permission-mode dontAsk \
+  --strict-mcp-config --add-dir "$dir" --tools "Read,Grep,Glob,Agent,Skill" \
+  --allowedTools "Read,Grep,Glob,Agent,Skill" --disallowedTools "Edit,Write,NotebookEdit,AskUserQuestion,Bash" \
+  "/code-review Base $base, head $head. Diff: $dir/diff. Requirements: $dir/spec.md. Scope the change and
+  surrounding area once yourself. If the skill calls for subagents, use forks that inherit that context; they must not
+  pin the range or rediscover changed files, and read more only to prove or reject a concrete finding. Wait for all
+  subagents and print the complete review. Stop after the review; do not triage, edit, commit, or post."
+```
+
+Check each finding against the code, fix and record it as the skill and project say. If the command fails or returns
+no review, report that; do not review your own work instead.
 
 ## Where a request belongs
 
