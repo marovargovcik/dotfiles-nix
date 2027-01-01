@@ -18,9 +18,11 @@ isolate() {
     export HOME=$tmp/home XDG_RUNTIME_DIR=$tmp/run
     mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$tmp/bin"
     local tool
-    for tool in bash env cat grep sed awk tr head tail paste basename dirname realpath rm mkdir chmod sleep touch "$@"; do
+    for tool in bash env cat grep sed awk tr head tail paste basename dirname realpath mkdir chmod sleep touch "$@"; do
         ln -sf "$(command -v "$tool")" "$tmp/bin/$tool"
     done
+    # rm may be a wrapper that finds the real one on PATH: it runs with the PATH it came from.
+    stub rm "PATH=${PATH@Q} exec $(command -v rm) \"\$@\""
     PATH=$tmp/bin
 }
 
