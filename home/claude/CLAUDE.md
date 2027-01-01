@@ -154,8 +154,10 @@ A project's own instructions may fill these slots, in plain terms. Where one is 
 - **Integrating finished work**: the user merges the PR; the orchestrator stops at done.
 
 Dependencies: a dependent piece starts once its blockers are done. With PRs it stacks on the blocker's branch; where the
-project integrates into main itself, it starts from main after the blocker is integrated. When a base moves, the
-orchestrator tells the tasks on it to rebase.
+project integrates into main itself, it starts from main after the blocker is integrated. A base that moved or merged is
+no reason by itself to rebase a PR or merge the base into it: each push reruns CI. The orchestrator asks a task for
+that, in a hand-off or later, only when the PR conflicts with its base (`gh pr view <number> --json mergeable` says
+`CONFLICTING`), when the work needs something that landed there, or when the user asks.
 
 Questions:
 
